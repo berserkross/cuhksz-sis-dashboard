@@ -1,0 +1,39 @@
+# Phase 0.5 暂停与恢复
+
+**2026-12-27 06:51，UTC+8，main。按用户要求暂停，待人工接手。** 保留网页 0.1.0、原 SQLite 文件、备份和历史。未安排后台采集、系统自启或自动恢复。此前关于继续 Phase 1 的行动项在人工恢复后执行。
+
+## 断点
+
+[36 项验收矩阵](GAP_MATRIX.md)中已完成 12 项，部分完成 15 项，尚未完成 5 项，需要重新验证 4 项。每项的范围不同，数量不代表开发完成百分比。另见[复用决策](REUSE.md)和[项目日志](../PROJECT_STATUS.md)。真实差异明细和页面定位说明仅在本机隔离保存。
+
+| 本地时间 | 已核对版本 | 结果 |
+|---|---|---|
+| 06:05 | `f2e8c78` | 原网页可查课、保存方案、比较快照及导出日历。仅 CSV。 |
+| 06:28 起 | 交接输入 | 清单、内包 CRC、`python -B checks/verify_handoff.py` 和数据源逐班核对完成。 |
+| 06:45 | `6bb79cf` | 23 项排课测试。上游工作台与采集器的复验分开记录。 |
+| 06:47 | `d545422` | 本地五项查询、CLI 与 MCP 的 17 项初始测试。 |
+| 06:49 | `b6b2178` | 双格式解析 12 项测试，实际两类文件、两份合成样本均在内存核对。 |
+| 06:51 | 本次暂停提交 | 修复含已知和待定时段的班次在查询和分析间丢失待核提示。新增回归，仍检查已知时段的冲突。 |
+
+前三笔新增代码推送均已核对 Actions 成功。本次暂停提交以 `git log -1 --oneline -- docs/STATUS.md` 定位，按完整 SHA 查看[推送检查](https://github.com/berserkross/cuhksz-sis-dashboard/actions)。无须重建仓库或再次采集全量。
+
+## 人工恢复顺序
+
+在原项目根目录执行以下命令，先确认当前分支和未提交变更。不要覆盖接手前其他人的修改。
+
+```powershell
+git status -sb
+git log -5 --oneline
+git remote get-url origin
+python -B scripts/maintenance.py check
+python -B scripts/audit.py --history
+python -B -m unittest discover -s tests
+node --check web/app.js
+node --test tests/planner.mjs tests/comparison.mjs
+```
+
+当前基线通过 85 项 Python、15 项 Node，语法和历史扫描通过，数据库完整性检查通过。另有上游采集器断网恢复用例一项失败，见[复验记录](SCRAPER_CHECK.md)。本项目 CI 不包含真实 SIS、第三方上游、人员授权或浏览器验收。
+
+- 用 `run.cmd` 或 `python -B app.py` 在系统 Chrome 访问 [本机网页](http://127.0.0.1:8716/)。本次复核首页 HTTP 内容与本地版本相同。页面刷新已验，完整重启和窄屏仍待复验。
+- `python -B cli.py list_terms` 只读列出本地快照。开课搜索、单班详情和方案比较指定 term 或 snapshot_id。差异使用 before、after。入口还支持 `python -B cli.py mcp`，只走标准输入输出，未安装到任何客户端。结果仅限本机受信环境。
+- 恢复后先运行 `python -B scripts/maintenance.py backup`，使用隔离测试库验证局部、失败或过期响应保留完整版本和方案。再将已核对的只读单课查询、两种 JSON 和现有 CSV 接入同一暂存校验与回滚路径。登录过期交本人处理，继续离线测试。详见[恢复用例](GAP_MATRIX.md#恢复后的首个验收用例)。

@@ -1,6 +1,8 @@
 # CUHKSZ SIS Dashboard
 
-[简体中文](README.zh-CN.md) · [Checkpoint](PROJECT_STATUS.md)
+[简体中文](README.zh-CN.md) · [Checkpoint](PROJECT_STATUS.md) · [Resume](docs/STATUS.md) · [Gap matrix](docs/GAP_MATRIX.md)
+
+The 0.1.0 web interface imports CSV. Static and v3 JSON parsing, a separate planning engine, a JSON CLI and a read-only stdio server have offline tests. Live SIS sync and web integration of these modules are pending.
 
 An unofficial, local-first course browser and planning workspace. No enrollment actions, account storage or background SIS traffic. Only synthetic examples belong in version control. Keep local imports and exports outside tracked paths.
 

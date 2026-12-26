@@ -35,7 +35,7 @@ def populate(db):
     db.executescript(SCHEMA)
     original = [
         section("0001", "ABC 1001H", title="信号示例", teachers="Example Tutor",
-                units="3", enrolled="0", private="PRIVATE",
+                units="3", enrolled="0", private="PRIVATE", unknown_time=True,
                 meetings=[dict(day=1, start=540, end=600, room="Lab", private="PRIVATE",
                                **{"from": "2032-01-01", "to": "2032-04-01"}),
                           dict(day=3, start=0, end=60, room="")],
@@ -159,6 +159,14 @@ class QueryTests(unittest.TestCase):
         self.assertEqual(result[-1]["pairing"], {"status": "unknown"})
         self.assertIsNone(result[-1]["meetings"])
         self.assertIsNone(result[-1]["units"])
+
+    def test_partial_schedule_keeps_known_meetings_and_unknown_warning(self):
+        row = self.run_query("get_section", snapshot_id=1, number="0001")["section"]
+        self.assertTrue(row.get("unknown_time"))
+        self.assertEqual(len(row["meetings"]), 2)
+        result = self.run_query("compare_plans", snapshot_id=1, left=["0001"], right=[])
+        self.assertEqual(result["left"]["unknown"], ["0001"])
+        self.assertEqual(result["left"]["status"], "review")
 
     def test_real_planner_explicit_numbers_only(self):
         data = self.run_query("compare_plans", snapshot_id=1, left=["0001", "0003"], right=["0004"])

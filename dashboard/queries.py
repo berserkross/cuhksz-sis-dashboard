@@ -167,6 +167,8 @@ def _decode(number, body):
     row["number"] = number
     row["code"] = "".join(row["code"].upper().split())
     row["pairing"] = _pairing(data.get("pairing"))
+    if data.get("unknown_time") is True:
+        row["unknown_time"] = True
     if "meetings" in data:
         meetings = data["meetings"]
         if not isinstance(meetings, list) or len(meetings) > 128:

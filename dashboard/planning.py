@@ -142,7 +142,8 @@ def _section(row, check=None):
     return _Section(
         row["number"], _code(row["code"]), kind,
         Decimal(match[1]) if match and isfinite(float(match[1])) else None,
-        tuple(dict.fromkeys(m for m in slots if m)), not slots or None in slots,
+        tuple(dict.fromkeys(m for m in slots if m)),
+        row.get("unknown_time") is True or not slots or None in slots,
         _rule(row.get("pairing")),
     )
 

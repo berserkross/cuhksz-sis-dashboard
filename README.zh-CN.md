@@ -1,6 +1,8 @@
 # CUHKSZ SIS Dashboard
 
-[English](README.md) · [项目进度](PROJECT_STATUS.md)
+[English](README.md) · [项目进度](PROJECT_STATUS.md) · [恢复入口](docs/STATUS.md) · [差距矩阵](docs/GAP_MATRIX.md)
+
+网页 0.1.0 目前导入 CSV。静态和 v3 JSON 解析、独立排课内核、JSON CLI 与只读 stdio 服务已通过离线测试，网页整合与 SIS 在线同步仍待开发。
 
 在本机查询课程、比较班次和安排课表。不执行注册、退课、验证或购物车变更。仓库只接收经过检查的工程文件和合成样例，真实数据保留在本机。
 
