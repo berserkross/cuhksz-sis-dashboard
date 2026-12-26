@@ -11,6 +11,7 @@
 !/LICENSE
 !/run*.cmd
 !/app.py
+!/cli.py
 !/docs/
 !/docs/*.md
 !/scripts/
