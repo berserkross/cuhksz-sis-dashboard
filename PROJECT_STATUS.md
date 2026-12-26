@@ -36,3 +36,8 @@
 
 - 检查缺失时间、学分、余量、超容量，分清课程与教学班的分母。已在 Chrome 对照导入数据验证。修复多段交叠的周课表布局。
 - 新增 3 项 Node 测试，覆盖班号复用、零值、时间链式重叠和质量汇总。使用 `node --test tests/planner.mjs tests/comparison.mjs`。同学期仅有一份实际快照，差异逻辑用合成数据验证。
+
+## 08 · 持续集成
+
+- GitHub Actions 以只读权限在 Ubuntu 上运行合成数据测试、脚本语法与历史扫描，不配置 SIS 账号、密钥和真实数据。维护基线为 Python 3.11 与 Node 22。
+- 本机已通过 32 项 Python、15 项 Node，云端结果以对应提交的 Actions 检查为准。

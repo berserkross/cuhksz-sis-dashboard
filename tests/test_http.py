@@ -179,6 +179,7 @@ class CommandTests(unittest.TestCase):
         self.enterContext(patch.object(Path, "mkdir"))
         self.factory = self.enterContext(patch("app.Store", return_value=self.store))
         self.server = self.enterContext(patch("app.DashboardServer"))
+        self.enterContext(contextlib.redirect_stdout(io.StringIO()))
 
     def test_default_and_custom_port(self):
         app.main([])

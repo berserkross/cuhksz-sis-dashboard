@@ -2,6 +2,9 @@
 *
 !/.gitignore
 !/.gitattributes
+!/.github/
+!/.github/workflows/
+!/.github/workflows/check.yml
 !/README*.md
 !/PROJECT_STATUS.md
 !/CHANGELOG.md
