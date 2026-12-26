@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>课程工作台 · SIS Dashboard</title>
+<link rel="stylesheet" href="/style.css">
+<link rel="icon" href="data:,">
+<script type="module" src="/app.js"></script>
+</head>
+<body>
+<header><div class="wrap bar">
+<div class="brand"><svg viewBox="0 0 36 36" width="36" height="36" aria-hidden="true"><rect width="36" height="36" rx="11" fill="#5444ca"/><path d="m8 14 10-6 10 6-10 6z" fill="white"/><path d="m8 19 10 6 10-6M8 24l10 6 10-6" fill="none" stroke="#c4bdff" stroke-width="2.2"/></svg>SIS <span>Dashboard</span></div>
+<nav aria-label="主要功能"><button data-tab="browse" class="active">课程检索</button><button data-tab="week">我的课表</button><button data-tab="history">快照对比</button></nav>
+<div class="right"><span class="local"><i></i> 本机离线</span><button id="importBtn" class="border">导入数据</button></div>
+</div></header>
+<main class="wrap">
+<div class="title"><div><div class="eyebrow">CUHK-SHENZHEN &nbsp; / &nbsp; COURSE PLANNER</div><h1 id="heading">课程检索</h1></div>
+<div class="source"><label>当前快照 <select aria-label="当前快照" id="snapshot"></select></label><small id="stamp"></small></div></div>
+<div id="error" role="alert" hidden></div>
+<div class="layout">
+<section id="browse">
+<div class="panel tools">
+<div class="search"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+<input type="search" id="q" aria-label="搜索课程" placeholder="输入课程代码、名称、教师或班号" autocomplete="off"><kbd>/</kbd></div>
+<div class="filters"><select id="subject" aria-label="学科"></select>
+<select id="weekday" aria-label="上课日"><option value="">全部日期</option></select>
+<select id="type" aria-label="教学类型"></select>
+<label><input type="checkbox" id="open"> 仅开放</label><label><input type="checkbox" id="safe"> 避开冲突</label>
+<button class="plain" id="clear">重置</button></div></div>
+<div class="count"><strong id="count" aria-live="polite">正在读取快照…</strong>
+<select id="sort" aria-label="排序"><option value="code">按课程代码</option><option value="free">按剩余座位</option><option value="units">按学分</option></select></div>
+<div id="results"></div><div id="pages"></div>
+</section>
+<section id="week" hidden class="panel"></section>
+<section id="history" hidden class="panel"></section>
+<aside><div class="panel plan">
+<div class="row"><h2>我的方案</h2><div class="seg" id="plans"><button>A</button><button>B</button><button>C</button></div></div>
+<div id="metrics"></div><div id="mini"></div><div id="warnings"></div><div id="picked"></div>
+<div class="actions"><button id="calendar" class="border">导出日历</button><button id="view" class="primary">查看周课表 →</button></div>
+</div><p class="note">方案自动保存在本机。加入方案不会更改 SIS 购物车或注册状态。开放状态与余量以 SIS 实时页面为准。</p></aside>
+</div></main>
+<dialog id="importDialog"><form id="importForm">
+<div class="row"><h2>导入教学班索引</h2><button type="button" aria-label="关闭" class="plain close">✕</button></div>
+<p>仅在本机解析 UTF-8 CSV。新文件会生成独立快照，同一学期沿用原方案。</p>
+<label>学期标识<input id="term" required maxlength="32" placeholder="例如 2620"></label>
+<label>教学班 CSV<input id="file" type="file" accept=".csv" required></label>
+<div class="row"><a href="/template.csv" download="synthetic.csv">下载合成模板</a><button class="primary">确认导入</button></div>
+<p id="importError" role="alert"></p></form></dialog>
+<dialog id="detail"></dialog>
+<div role="status" id="toast" hidden></div>
+</body></html>
