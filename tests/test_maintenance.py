@@ -1,0 +1,43 @@
+import unittest
+from unittest.mock import patch
+
+from scripts import maintenance, launch
+from test_store import MemoryStore, RAW
+
+
+class MaintenanceTests(unittest.TestCase):
+    def setUp(self):
+        self.store = MemoryStore()
+        self.addCleanup(self.store.conn.close)
+        self.sid = self.store.ingest("demo", RAW)
+
+    def test_backup_keeps_plans(self):
+        self.store.save(self.sid, "A", 0, ["DEMO1001/101"])
+        backup = MemoryStore()
+        self.addCleanup(backup.conn.close)
+        self.store.conn.backup(backup.conn)
+        self.assertEqual(maintenance.check(backup.conn), (1, 6, 1))
+        self.assertEqual(backup.read(self.sid), self.store.read(self.sid))
+
+    def test_invalid_totals(self):
+        self.store.conn.execute("UPDATE snapshot SET total=15")
+        with self.assertRaises(ValueError):
+            maintenance.check(self.store.conn)
+
+    def test_reject_invalid_reference(self):
+        self.store.conn.execute("""INSERT INTO plan VALUES('demo','A',1,'["wrong"]')""")
+        with self.assertRaises(ValueError):
+            maintenance.check(self.store.conn)
+
+    def test_wrong_listener(self):
+        with patch("scripts.launch.http.client.HTTPConnection") as conn:
+            conn.return_value.getresponse.return_value.status = 404
+            with self.assertRaises(SystemExit):
+                launch.running()
+
+    def test_reuse_server(self):
+        with patch("scripts.launch.http.client.HTTPConnection") as conn:
+            response = conn.return_value.getresponse.return_value
+            response.status = 200
+            response.read.return_value = (launch.ROOT / "web/index.html").read_bytes()
+            self.assertTrue(launch.running())
