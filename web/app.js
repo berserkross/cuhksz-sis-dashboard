@@ -1,4 +1,4 @@
-import { analyse, parseMeetings, toICS } from './planner.js'
+import { analyse, parseMeetings, toICS, quality, diffSections, placeMeetings } from './planner.js'
 
 const $ = id => document.getElementById(id)
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c =>
@@ -198,17 +198,9 @@ function weekly() {
   const end = Math.ceil(Math.max(1260,...meetings.map(m=>m.end))/60)
   const hours = Array.from({length:end-first},(_,i)=>'<div class="hour">'+(i+first)+':00</div>').join('')
   const tracks = days.map((d,i)=>{
-    const group = meetings.filter(m=>m.day===i+1).sort((a,b)=>a.start-b.start)
-    const cols = []
-    for (const m of group) {
-      let col = cols.findIndex(t=>t<=m.start)
-      if (col===-1) col = cols.length
-      cols[col] = m.end
-      m.col = col
-    }
+    const group = placeMeetings(meetings.filter(m=>m.day===i+1))
     return '<div class="track">'+group.map(m=>{
-      const concurrent = group.filter(o=>o.start<m.end && m.start<o.end)
-      const width = 100/(1+Math.max(...concurrent.map(o=>o.col)))
+      const width = m.width
       return `<button class="meeting" data-detail="${key(m.r)}" style="top:${m.start-first*60}px;height:${m.end-m.start}px;left:${m.col*width}%;width:${width}%;--mark:${color(m.r)}">
         ${m.r.code}<br>${esc(m.r.section)} · ${Math.floor(m.start/60)}:${String(m.start%60).padStart(2,'0')}<br>${esc(m.room)}</button>`
     }).join('')+'</div>'
@@ -221,7 +213,14 @@ function weekly() {
 async function history(previous) {
   const tokenId = ++diffId
   const other = snapshots.filter(s=>s.term===data.term && s.id!==sid)
-  $('history').innerHTML = '<h2>快照对比</h2><p>以同一学期的另一份快照为基准，查看当前快照中的新增、移除和字段变化。</p>'
+  const q = quality(data.rows)
+  const meta = snapshots.find(s=>s.id===sid)
+  $('history').innerHTML = `<h2>数据覆盖 · #${sid}</h2>
+    <p>导入于 ${new Date(meta.created).toLocaleString('zh-CN')} · 文件摘要 ${meta.digest.slice(0,12)}</p>
+    <div class="coverage">${[[q.missingTime,'未排时间的班'],[q.missingUnits,'未标学分的课'],
+      [q.missingCapacity,'余量未知的班'],[q.over,'人数超容量的班']].map(([n,t])=>'<div><b>'+n+'</b><small>'+t+'</small></div>').join('')}</div>
+    <p>共 ${qty(meta.total)} 班，其中 ${q.unavailable} 班未开放或状态未知。缺失字段不按零计算。</p>
+    <h2>快照对比</h2><p>以同一学期的另一份快照为基准，查看当前快照中的新增、移除和字段变化。</p>`
   if (!other.length) {
     $('history').innerHTML += '<div class="empty">导入同学期的第二份 CSV 后即可对比</div>'
     return
@@ -233,16 +232,7 @@ async function history(previous) {
   $('baseline').onchange = e=>history(Number(e.target.value)).catch(error)
   const old = byId((await api('snapshot?id='+target)).rows)
   if (tokenId!==diffId || tab!=='history') return
-  const changes = []
-  const fields = {title:'名称',section:'班次',type:'类型',teachers:'教师',rooms:'教室',time:'时间',dates:'日期',
-    units:'学分',status:'状态',capacity:'容量',enrolled:'已选',requirements:'选课要求'}
-  for (const [k,r] of index) {
-    const prior = old.get(k)
-    const diff = prior ? Object.keys(fields).filter(f=>r[f]!==prior[f]).map(f=>
-      fields[f]+' '+(prior[f]||'未知')+' → '+(r[f]||'未知')) : ['新增']
-    if (diff.length) changes.push([k,diff.join(' · ')])
-  }
-  for (const k of old.keys()) if (!index.has(k)) changes.push([k,'本期快照中未找到'])
+  const changes = diffSections(old,index)
   $('diff').innerHTML = '<p>'+changes.length+' 个教学班有变化</p>' + changes.map(([k,v])=>
     '<div class="change"><b>'+esc(k)+'</b>　'+esc(v)+'</div>').join('')
 }

@@ -170,3 +170,51 @@ export function toICS(rows) {
   lines.push('END:VCALENDAR')
   return lines.map(fold).join('\r\n') + '\r\n'
 }
+
+// Assign one width to each connected cluster, including chains of overlaps.
+export function placeMeetings(group) {
+  const positioned = []
+  let cluster = [], ends = []
+  function finish() {
+    for (const item of cluster) positioned.push({...item, width:100 / ends.length})
+    cluster = []
+    ends = []
+  }
+  for (const m of [...group].sort((a,b)=>a.start-b.start)) {
+    if (ends.every(end=>end<=m.start)) finish()
+    let col = ends.findIndex(end=>end<=m.start)
+    if (col===-1) col=ends.length
+    ends[col] = m.end
+    cluster.push({...m,col})
+  }
+  finish()
+  return positioned
+}
+
+export function diffSections(old, current) {
+  const changes = []
+  const fields = {title:'名称',section:'班次',type:'类型',teachers:'教师',rooms:'教室',time:'时间',dates:'日期',
+    units:'学分',status:'状态',capacity:'容量',enrolled:'已选',requirements:'选课要求'}
+  for (const [k,r] of current) {
+    const prior = old.get(k)
+    const diff = prior ? Object.keys(fields).filter(f=>r[f]!==prior[f]).map(f=>
+      fields[f]+' '+(prior[f]||'未知')+' → '+(r[f]||'未知')) : ['新增']
+    if (diff.length) changes.push([k,diff.join(' · ')])
+  }
+  for (const k of old.keys()) if (!current.has(k)) changes.push([k,'本期快照中未找到'])
+  return changes
+}
+
+export function quality(rows) {
+  let missingTime = 0, missingCapacity = 0, over = 0, unavailable = 0
+  const codes = new Set(), known = new Set()
+  for (const r of rows) {
+    codes.add(r.code)
+    if (r.units) known.add(r.code)
+    if (!parseMeetings(r).length) missingTime++
+    if (!r.capacity || !r.enrolled) missingCapacity++
+    else if (Number(r.enrolled)>Number(r.capacity)) over++
+    if (r.status!=='open') unavailable++
+  }
+  return {missingTime,missingCapacity,over,unavailable,missingUnits:codes.size-known.size}
+}
