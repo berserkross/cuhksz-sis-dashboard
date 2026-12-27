@@ -1,0 +1,126 @@
+"""No browser or authentication secrets in this suite."""
+import json
+import subprocess
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+from dashboard.online import Online, BrowserBridge
+from scripts.browser_worker import allowed, school_page, Window
+from test_store import MemoryStore
+from test_versions import example, candidate
+
+
+READ = {"action": "query", "term": "0102", "code": "zz 0007x", "career": ""}
+APPLY = {"action": "apply"}
+
+
+class MockBrowser:
+    def __init__(self):
+        self.alive = False
+        self.tasks = []
+        self.state = "success"
+        self.doc = example()
+        self.doc.update(scope="course", source="sis-class-search")
+
+    def call(self, task):
+        self.tasks.append(task)
+        if task["action"] == "open":
+            self.alive = True
+            return {"state": "login"}
+        return {"state": self.state, "document": self.doc, "detail": "EXCLUDED"}
+
+    def close(self):
+        self.alive = False
+
+
+class GatewayTests(unittest.TestCase):
+    def setUp(self):
+        self.store = MemoryStore()
+        self.addCleanup(self.store.conn.close)
+        self.browser = MockBrowser()
+        self.gate = Online(self.store, self.browser)
+
+    def test_invalid_fields_never_contact_browser(self):
+        for value in [None, 0, {}, dict(READ, term=102), dict(READ, career="anything"),
+                      dict(READ, code=""), dict(READ, code="ZZ1?"), dict(READ, term="0102\n"),
+                      dict(READ, url="external"), dict(READ, code="*"), {"action": "submit"},
+                      {"action": "open", "script": "x"}, dict(READ, code=["X"])]:
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                self.gate.request(value)
+        self.assertEqual(self.browser.tasks, [])
+        self.assertEqual(self.store.list(), [])
+
+    def test_preview_isolated_first_course_and_no_replay(self):
+        message = self.gate.request(READ)
+        self.assertEqual(self.browser.tasks[0]["code"], "ZZ0007X")
+        self.assertNotIn("EXCLUDED", json.dumps(message))
+        self.assertNotIn("not-for-export", json.dumps(message))
+        self.assertFalse(message["preview"]["complete"])
+        self.assertFalse(self.store.list())
+        call = dict(APPLY, receipt=message["receipt"])
+        self.assertEqual(self.gate.request(dict(call, receipt="invalid"))["state"], "expired")
+        self.assertTrue(self.gate.request(call)["saved"]["active"])
+        self.assertEqual(self.gate.request(call)["state"], "expired")
+        meta, = self.store.list()
+        self.assertEqual((meta["scope"],meta["identity"]), ("course","browser"))
+        self.assertEqual(len(self.browser.tasks), 1)
+
+    def test_preview_expiration_and_concurrent_import(self):
+        first = self.gate.request(READ)
+        with patch("dashboard.online.time.monotonic", return_value=10**12):
+            self.assertEqual(self.gate.request(dict(APPLY, receipt=first["receipt"]))["state"], "expired")
+        second = self.gate.request(READ)
+        self.store.install(candidate(example()))
+        with self.assertRaises(RuntimeError):
+            self.gate.request(dict(APPLY, receipt=second["receipt"]))
+        self.assertEqual(len(self.store.list()), 1)
+
+    def test_failed_attempts_never_reuse_old_observation(self):
+        base = self.store.install(candidate(example()))["id"]
+        self.store.save(base,"A",0,["ZZ0007X/0001"])
+        saved = self.store.read(base)
+        first = self.gate.request(READ)
+        for self.browser.state in ["login", "empty", "partial", "limit", "timeout", "permission", "schema"]:
+            reply = self.gate.request(READ)
+            self.assertEqual(reply["state"], self.browser.state)
+            self.assertNotIn("EXCLUDED", json.dumps(reply))
+        self.browser.state = "success"
+        self.browser.doc["term"] = "0103"
+        self.assertEqual(self.gate.request(READ)["state"], "mismatch")
+        self.assertEqual(self.gate.request(dict(APPLY, receipt=first["receipt"]))["state"], "expired")
+        self.assertEqual(self.store.read(base), saved)
+        self.assertEqual(len(self.store.list()), 1)
+
+    def test_one_request_at_a_time(self):
+        with self.gate.guard:
+            self.assertEqual(self.gate.request(READ)["state"], "busy")
+        self.assertEqual(self.browser.tasks, [])
+        self.assertEqual(self.gate.request({"action":"open"})["state"], "login")
+        self.gate.close()
+        self.assertFalse(self.browser.alive)
+
+    def test_strict_origin_and_frame_gate(self):
+        good = "https://sis.cuhk.edu.cn/psp/example"
+        self.assertTrue(school_page(good))
+        for bad in ("http://sis.cuhk.edu.cn/", "https://sis.cuhk.edu.cn.invalid/",
+                    "https://sis.cuhk.edu.cn:12345/", "https://sis.cuhk.edu.cn/sso/login.html",
+                    "https://sis.cuhk.edu.cn@host.invalid/", "about:blank"):
+            self.assertFalse(school_page(bad))
+            frame = SimpleNamespace(name="TargetContent",url=bad)
+            self.assertFalse(allowed(SimpleNamespace(url=good, frames=[frame])))
+        window = Window(None)
+        self.assertEqual(window.handle(READ)["state"], "closed")
+        window.browser = SimpleNamespace(is_connected=lambda: True)
+        window.context = SimpleNamespace(pages=[SimpleNamespace(url=good, frames=[], is_closed=lambda:False)]*2)
+        self.assertEqual(window.handle(READ)["state"], "navigate")
+
+    def test_no_implicit_process_start_or_retry(self):
+        with patch.object(subprocess, "Popen") as launch:
+            bridge = BrowserBridge()
+            self.assertEqual(bridge.call(READ)["state"], "offline")
+            self.assertEqual(bridge.call({"action":"check"})["state"], "offline")
+            launch.assert_not_called()
+            with patch("dashboard.online._command", return_value=None):
+                self.assertEqual(bridge.call({"action":"open"})["state"], "install")
+            launch.assert_not_called()

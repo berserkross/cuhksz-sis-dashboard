@@ -1,3 +1,4 @@
+import json
 import unittest
 from unittest.mock import patch
 
@@ -40,4 +41,11 @@ class MaintenanceTests(unittest.TestCase):
             response = conn.return_value.getresponse.return_value
             response.status = 200
             response.read.return_value = (launch.ROOT / "web/index.html").read_bytes()
+            with self.assertRaises(SystemExit):
+                launch.running()
+            response.read.return_value = json.dumps(dict(launch.build_id(), build="stale")).encode()
+            with self.assertRaises(SystemExit):
+                launch.running()
+            response.read.return_value = json.dumps(launch.build_id()).encode()
             self.assertTrue(launch.running())
+            conn.return_value.request.assert_called_with("GET", "/api/health")

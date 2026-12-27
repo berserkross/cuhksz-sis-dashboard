@@ -77,6 +77,12 @@ class HttpTests(unittest.TestCase):
                    ("Content-Length", str(len(data)))]
         return self.request("POST", path, data, headers, status)
 
+    def test_health_is_frozen_at_startup(self):
+        expected = app.build_id()
+        with patch.object(app, "build_id", return_value={}):
+            self.assertEqual(self.get("/api/health"), expected)
+            self.get("/api/health?q=1", 404)
+
     def test_snapshot_and_plan_round_trip(self):
         self.assertEqual(self.get("/api/snapshots"), [])
         payload = {"term": "演示", "csv": app.TEMPLATE.read_bytes().decode()}

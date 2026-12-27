@@ -140,7 +140,7 @@ export function showHistory(data, snapshots, sid, load, toast, report, selected)
   api('history').then(log=>{
     if (!events.isConnected) return
     events.innerHTML = log.filter(e=>e.term===data.term).slice(0,8).map(e=>
-      `<div class="change">${date(e.created)}　${({migration:'旧版迁移',version:'新增版本',restore:'手动切换',merge:'增量合并'})[e.reason]}
+      `<div class="change">${date(e.created)}　${({migration:'旧版迁移',version:'新增版本',restore:'手动切换',merge:'增量合并',first_read:'首次单课'})[e.reason]}
       ${e.previous_id?'#'+e.previous_id+' → ':''}#${e.snapshot_id}</div>`).join('')
   }).catch(report)
   if (!other.length) return

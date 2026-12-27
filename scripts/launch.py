@@ -1,5 +1,7 @@
 """Start the local service if needed, and open only system Chrome on Windows."""
+import hashlib
 import http.client
+import json
 import os
 import subprocess
 import sys
@@ -10,13 +12,28 @@ ROOT = Path(__file__).resolve().parents[1]
 URL = "http://127.0.0.1:8716/"
 
 
+def build_id():
+    """Identify loaded server code, even if static assets have since changed."""
+    digest = hashlib.sha256()
+    for file in [ROOT / "app.py", *sorted((ROOT / "dashboard").glob("*.py"))]:
+        if file.resolve() != file:
+            raise ValueError("Unexpected application path.")
+        digest.update(file.name.encode())
+        digest.update(file.read_bytes())
+    return {"service": "sis-dashboard", "build": digest.hexdigest()[:16]}
+
+
 def running():
     conn = http.client.HTTPConnection("127.0.0.1", 8716, timeout=2)
     try:
-        conn.request("GET", "/")
+        conn.request("GET", "/api/health")
         response = conn.getresponse()
-        if response.status != 200 or response.read(256000) != (ROOT / "web/index.html").read_bytes():
-            raise SystemExit("Port 8716 is occupied by a different service.")
+        try:
+            current = response.status == 200 and json.loads(response.read(512)) == build_id()
+        except (ValueError, UnicodeError):
+            current = False
+        if not current:
+            raise SystemExit("Port 8716 has an older dashboard or another service. Check it before restarting.")
         return True
     except ConnectionRefusedError:
         return False

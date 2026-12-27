@@ -5,6 +5,8 @@
 | 本地时间 UTC+8 | 验证结果与下一步 |
 |---|---|
 | 02:32 | 校验已有库并执行 `python -B scripts/maintenance.py backup`。在副本演练 v1 → v2、CSV 幂等、两个 JSON 来源、重启回滚与方案逐项一致，原库摘要未变。全量 93 项 Python、15 项 Node、JS 语法通过。下一步接入 HTTP 导入预览、切换与查询。无可用 SIS 标签页，登录需本人操作。 |
+| 02:39 | 网页三种文件、比较、切换和重开通过。运行 `python -B scripts/check_gui.py tmp/<新的测试目录>` 需系统 Chrome 与 Playwright，测试只使用合成库。下一步串行连接 SIS 查询。 |
+| 02:45 | 在独立系统 Chrome 上用 `scripts/check_connector.py` 验证离线查询。单课适配器与显式增量同步已接线。下一步适配目录与个人中心，实机验收单独记录。 |
 
 ## 历史记录 · Phase 0.5 暂停与恢复
 
@@ -22,7 +24,6 @@
 | 06:47 | `d545422` | 本地五项查询、CLI 与 MCP 的 17 项初始测试。 |
 | 06:49 | `b6b2178` | 双格式解析 12 项测试，实际两类文件、两份合成样本均在内存核对。 |
 | 06:51 | 本次暂停提交 | 修复含已知和待定时段的班次在查询和分析间丢失待核提示。新增回归，仍检查已知时段的冲突。 |
-| 02:39 | 网页三种文件、比较、切换和重开通过。运行 `python -B scripts/check_gui.py tmp/<新的测试目录>` 需系统 Chrome 与 Playwright，测试只使用合成库。下一步串行连接 SIS 查询。 |
 
 前三笔新增代码推送均已核对 Actions 成功。本次暂停提交以 `git log -1 --oneline -- docs/STATUS.md` 定位，按完整 SHA 查看[推送检查](https://github.com/berserkross/cuhksz-sis-dashboard/actions)。无须重建仓库或再次采集全量。
 

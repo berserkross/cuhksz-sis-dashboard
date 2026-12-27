@@ -336,7 +336,7 @@ def migrate(db):
 
 
 def install(db, snap, mode, expected):
-    if mode not in ("version", "merge", "archive"):
+    if mode not in ("version", "merge", "archive", "first_read"):
         raise ValueError("请选择新增版本、仅存档或增量合并")
     db.execute("BEGIN IMMEDIATE")
     view = preview(db, snap)
@@ -350,6 +350,10 @@ def install(db, snap, mode, expected):
         if merged is None:
             return dict(id=base, term=snap["term"], active=True, duplicate=True)
         snap = merged
+    elif mode == "first_read":
+        if base or snap["identity"] != "browser" or snap["scope"] != "course":
+            raise ValueError("仅可为尚无版本的学期保存首次单课查询")
+        snap = dict(snap, warnings=[*snap["warnings"], "此学期仅收录已查询课程，覆盖不完整。"])
     elif not snap["complete"]:
         raise ValueError("局部查询只可用于增量合并，不能替换完整快照")
     term = snap["term"]
@@ -364,7 +368,7 @@ def install(db, snap, mode, expected):
     db.executemany("INSERT INTO section VALUES(?,?,?)",
                    ((sid, row["number"], pack(row)) for row in snap["rows"]))
     _insert_details(db, sid, snap)
-    active = mode == "merge" or (mode == "version" and view["auto_activate"])
+    active = mode in ("merge", "first_read") or (mode == "version" and view["auto_activate"])
     if active:
         _switch(db, term, sid, base, mode)
     return dict(id=sid, term=term, active=active, duplicate=False)

@@ -1,6 +1,7 @@
 import { analyse, parseMeetings, toICS, placeMeetings } from './planner.js'
 import { $, esc, api, key, free, label, date, subject, days, option, qty, currentId, findCourses, formatName } from './common.js'
 import { bindImports, showHistory } from './versions.js'
+import { bindOnline } from './online.js'
 
 const palette = ['#5545ca','#12816d','#bd632b','#b23d7b','#2673b6','#748124']
 const byId = rows => new Map(rows.map(r => [key(r),r]))
@@ -254,6 +255,7 @@ document.addEventListener('keydown',e=>{
   }
 })
 bindImports(load,toast)
+bindOnline(()=>({term:data?.term,code:$('q').value.trim()}),load,toast)
 $('calendar').onclick = ()=>{
   const text = toICS(selected)
   if (!text.includes('BEGIN:VEVENT')) return toast('没有可导出的已知日期')

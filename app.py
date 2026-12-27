@@ -10,6 +10,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from dashboard import queries
+from scripts.launch import build_id
+from dashboard.online import Online
 from dashboard.importers import _object
 from dashboard.store import LIMIT, Store, prepare
 
@@ -24,6 +26,7 @@ STATIC = {
     "/app.js": (ROOT / "web/app.js", "text/javascript"),
     "/common.js": (ROOT / "web/common.js", "text/javascript"),
     "/versions.js": (ROOT / "web/versions.js", "text/javascript"),
+    "/online.js": (ROOT / "web/online.js", "text/javascript"),
     "/synthetic-static.json": (ROOT / "fixtures/synthetic-static.json", "application/json"),
     "/synthetic-v3.json": (ROOT / "fixtures/synthetic-v3.json", "application/json"),
     "/planner.js": (ROOT / "web/planner.js", "text/javascript"),
@@ -31,7 +34,7 @@ STATIC = {
     "/template.csv": (TEMPLATE, "text/csv"),
 }
 UPLOAD_LIMIT = 16 * 1024 * 1024 + 2048
-BODY_LIMITS = {"/api/plan": 64 * 1024, "/api/import": UPLOAD_LIMIT,
+BODY_LIMITS = {"/api/plan": 64 * 1024, "/api/import": UPLOAD_LIMIT, "/api/sis": 4096,
                "/api/preview": UPLOAD_LIMIT, "/api/activate": 1024, "/api/query": 64 * 1024}
 CSP = (
     "default-src 'none'; img-src data:; script-src 'self'; style-src 'self' 'unsafe-inline'; "
@@ -42,8 +45,14 @@ CSP = (
 class DashboardServer(ThreadingHTTPServer):
     def __init__(self, store, port=PORT):
         self.store = store
+        self.build = build_id()
+        self.online = Online(store)
         super().__init__((HOST, port), Handler)
         self.authority = HOST if self.server_port == 80 else f"{HOST}:{self.server_port}"
+
+    def server_close(self):
+        super().server_close()
+        self.online.close()
 
     def handle_error(self, request, client_address):
         # socketserver's default traceback includes client information.
@@ -150,6 +159,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.fail(404, "文件不存在")
             download = file.name if file.parent == TEMPLATE.parent else None
             return self.reply(200, file.read_bytes(), mime, download=download)
+        if path == "/api/health" and not query:
+            return self.respond(self.server.build)
         if path == "/api/history" and not query:
             return self.respond(self.server.store.history())
         if path == "/api/snapshots" and not query:
@@ -190,6 +201,8 @@ class Handler(BaseHTTPRequestHandler):
         if not isinstance(body, dict):
             return self.fail(400, "需要 JSON 对象")
         store = self.server.store
+        if self.path == "/api/sis":
+            return self.respond(self.server.online.request(body))
         if self.path == "/api/query":
             if body.keys() != {"name", "args"}:
                 raise ValueError("需要查询名和参数")

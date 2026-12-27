@@ -12,7 +12,7 @@
 <header><div class="wrap bar">
 <div class="brand"><svg viewBox="0 0 36 36" width="36" height="36" aria-hidden="true"><rect width="36" height="36" rx="11" fill="#5444ca"/><path d="m8 14 10-6 10 6-10 6z" fill="white"/><path d="m8 19 10 6 10-6M8 24l10 6 10-6" fill="none" stroke="#c4bdff" stroke-width="2.2"/></svg>SIS <span>Dashboard</span></div>
 <nav aria-label="主要功能"><button data-tab="browse" class="active">课程检索</button><button data-tab="week">我的课表</button><button data-tab="history">数据与版本</button></nav>
-<div class="right"><span class="local"><i></i> 本机离线</span><button id="importBtn" class="border">导入数据</button></div>
+<div class="right"><button id="sisBtn" class="border">SIS 查询</button><button id="importBtn" class="border">导入数据</button></div>
 </div></header>
 <main class="wrap">
 <div class="title"><div><div class="eyebrow">CUHK-SHENZHEN &nbsp; / &nbsp; COURSE PLANNER</div><h1 id="heading">课程检索</h1></div>
@@ -49,6 +49,18 @@
 <p id="importError" role="alert"></p>
 <div class="row"><div><small>下载合成样例</small><a href="/template.csv" download>CSV</a> · <a href="/synthetic-static.json" download>静态</a> · <a href="/synthetic-v3.json" download>v3</a></div><button id="upload" class="primary">预览数据</button></div>
 </form></dialog>
+<dialog id="live" aria-labelledby="liveTitle">
+<div class="row"><h2 id="liveTitle">SIS 实时查询</h2><button class="plain close" aria-label="关闭">✕</button></div>
+<p>先在专用 Chrome 窗口完成学校登录与验证，打开「开课查询 / Class Search」。每次只查询一门课，结果由你决定是否保存在本机。</p>
+<div class="filters"><button data-live="open" class="border">打开专用 Chrome</button>
+<button data-live="check" class="plain">检查窗口</button><button data-live="disconnect" class="plain">断开并关闭</button></div>
+<div id="liveStatus" class="notice" role="status">尚未检查。不会读取日常浏览器的登录信息。</div>
+<form id="liveForm"><div class="liveFields">
+<label>学期号<input id="liveTerm" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" required placeholder="四位数字"></label>
+<label>课程代码<input id="liveCode" maxlength="40" required placeholder="含字母后缀"></label>
+<label>修读层次<select id="career"><option value="">全部</option><option value="UGRD">本科</option><option value="TPG">授课型研究生</option><option value="RPG">研究型研究生</option></select></label>
+</div><button class="primary">只读查询</button></form>
+<div id="liveRows" aria-live="polite"></div></dialog>
 <dialog id="detail"></dialog>
 <div role="status" id="toast" hidden></div>
 </body></html>

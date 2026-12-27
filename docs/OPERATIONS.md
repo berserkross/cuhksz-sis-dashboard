@@ -1,5 +1,27 @@
 # 本机运行与维护
 
+## 按需查询与导入（Phase 1）
+
+直接启动即可使用离线功能。在线组件使用单独的系统 Chrome 窗口。第一次准备依赖时，可在装有 uv 的 Windows 上双击 `setup-online.cmd`，这会准备隔离运行所需的 Python 3.12 和固定版本的 Playwright 与 greenlet，使用已安装的 Chrome。查询进程只使用已就绪的运行环境，缺少依赖会提示，应用不会静默安装浏览器。
+
+1. 选择 **SIS 查询** → **打开专用 Chrome**。在校方登录界面自行完成 SSO/MFA，进入[开课查询](https://registry.cuhk.edu.cn/en/node/442)。不要复制凭据、Cookie 或日常浏览器目录。窗口检查只确认是否有可识别的校方页面。
+2. 选择明确的四位学期号，输入完整课号和后缀，必要时选择修读层次。每次只查询一门，等待返回后再操作另一个页面。程序仅填查询字段、检查结果、展开全部、查看班级详情和返回。页面异常、访问限制、分页不全或学期不符则停止。
+3. 结果首先留在内存中，十分钟内可显式保存。首次单课保存会标明范围。增量按学期、规范课号和字符串班号合并，未见班次保留旧观察。旧结果、班号复用和过期预览均不能直接合并。查询不代表已核实资格或关联班。完成后点 **断开并关闭**，只关闭本应用创建的临时窗口。
+4. 通过 **导入数据** 选择 UTF-8 CSV、静态 JSON 或 schema_version 为 3 的 JSON。JSON 学期留空自动识别，手动填写时严格匹配。预览中可看到字段差异，格式转换本身也可能造成差异。文件范围不等于学校的全部课程。演示 JSON 使用独立的演示学期。
+5. **数据与版本** 中的“查看”仅预览，切换当前版本会写入一条本地记录。旧版本保持可用，切换后同学期的 A/B/C 方案保持。缺失的班号不自动指向其他课程。并发操作遇到版本冲突请刷新再试。只有同一观测范围才适合判断疑似消失。
+6. CLI 可用 `python -B app.py --import-json example.json --no-serve`，可选 `--term` 和 `--mode archive` 或 `--mode merge`。CSV 使用 `--import-csv example.csv --term Demo --no-serve`。默认 version 模式会自动启用符合保护规则的新版本，重复导入不会撤销已有回滚。
+
+升级前使用 `python -B scripts/maintenance.py backup`。首次打开会将 v1 库在单次事务里升级到 v2。保留旧备份，切勿使用旧版服务写入新版库。更换代码后应先退出由自己启动的旧服务，重新运行 `run.cmd`。
+
+### 离线浏览器验收
+
+在准备好依赖后，使用项目下新的临时目录，避免混用日常 Chrome。下面两项只用编造数据，第一项覆盖模拟查询，第二项覆盖本地 GUI。输出保留在选定测试目录供人工审阅，不要提交。
+
+```powershell
+uv run --offline --no-project --python 3.12 --with playwright==1.65.2 --with greenlet==3.5.6 python -I -B scripts/check_connector.py
+uv run --offline --no-project --python 3.12 --with playwright==1.65.2 --with greenlet==3.5.6 python -I -B scripts/check_gui.py tmp/gui-check
+```
+
 ## 日常使用
 
 1. 在项目根目录双击 `run.cmd`，或执行 `python -B app.py`，用 Chrome 打开 http://127.0.0.1:8716/ 。首次运行会自动创建 SQLite 数据库，空库装入合成演示。启动器检查本机端口上的首页是否与当前版本相同，已有同版本服务时直接复用。
