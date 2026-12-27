@@ -22,5 +22,5 @@ jobs:
           node-version: '22'
       - run: python -B scripts/audit.py --history
       - run: python -B -m unittest discover -s tests
-      - run: node --check web/app.js
-      - run: node --test tests/planner.mjs tests/comparison.mjs
+      - run: for file in web/*.js; do node --check "$file"; done
+      - run: node --test tests/*.mjs

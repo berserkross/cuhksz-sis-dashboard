@@ -1,32 +1,14 @@
-import { analyse, parseMeetings, toICS, quality, diffSections, placeMeetings } from './planner.js'
+import { analyse, parseMeetings, toICS, placeMeetings } from './planner.js'
+import { $, esc, api, key, free, label, date, subject, days, option, qty, currentId, findCourses, formatName } from './common.js'
+import { bindImports, showHistory } from './versions.js'
 
-const $ = id => document.getElementById(id)
-const esc = value => String(value ?? '').replace(/[&<>"']/g, c =>
-  ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'})[c])
-const key = r => r.code + '/' + r.number
-const subject = r => r.code.match(/^[A-Z]+/)[0]
-const free = r => r.capacity && r.enrolled ? Number(r.capacity) - Number(r.enrolled) : null
-const label = r => ({open:'开放', closed:'关闭', waitlist:'候补'})[r.status] || '未知'
-const days = [...'一二三四五六日']
 const palette = ['#5545ca','#12816d','#bd632b','#b23d7b','#2673b6','#748124']
-const option = (value, text) => '<option value="'+esc(value)+'">'+esc(text)+'</option>'
-const date = value => value ? value.slice(0,16).replace('T',' ') : '未知'
 const byId = rows => new Map(rows.map(r => [key(r),r]))
 const slotText = r => parseMeetings(r).length ? esc(r.time).replaceAll(' | ','<br>') : '时间待定'
-const qty = n => n.toLocaleString('en-US')
 let snapshots = [], sid, data, index, page = 1, name = 'A', tab = 'browse', busy = false
-let items, selected, stats, timer, loadId = 0, diffId = 0
+let items, selected, stats, timer, loadId = 0
 const perPage = 10
 const plan = () => data.plans[name] || {items:[], revision:0}
-
-async function api(path, body) {
-  const res = await fetch('/api/'+path, body ? {
-    method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)
-  } : {})
-  const result = await res.json()
-  if (!res.ok) throw Error(result.error || '本机服务请求失败')
-  return result
-}
 
 function error(e) {
   $('error').hidden = false
@@ -50,18 +32,19 @@ function reset() {
 async function load(id) {
   const version = ++loadId
   const list = await api('snapshots')
-  const next = id || list[0].id
+  const next = id || currentId(list)
+  if (!next) throw Error('没有可用快照，请先导入数据')
   const snapshot = await api('snapshot?id='+next)
   if (version !== loadId) return
   sid = next
   data = snapshot
   snapshots = list
   index = byId(data.rows)
-  $('snapshot').innerHTML = list.map(s => option(s.id, s.term+' · #'+s.id+' · '+qty(s.courses)+' 门')).join('')
+  const meta = list.find(s=>s.id===sid)
+  $('snapshot').innerHTML = list.map(s=>option(s.id,s.term+' · #'+s.id+' · '+formatName(s)+(s.active?' · 当前':' · 存档'))).join('')
   $('snapshot').value = sid
-  const seen = data.rows.map(r => r.seen).filter(Boolean).sort()
-  $('stamp').textContent = data.term==='演示' ? '合成示例 · 仅供体验' :
-    '数据采集于 '+date(seen.at(-1))+' 前后 · 非实时'
+  $('stamp').textContent = (meta.synthetic ? '合成示例' : '本地快照')+' · '+meta.subjects.length+' 学科 · 采集 '+date(meta.observed)
+  $('stamp').title = meta.source+'，导入 '+date(meta.created)
   for (const [field, title, get] of [['subject','全部学科',subject],['type','全部类型',r=>r.type]]) {
     $(field).innerHTML = option('',title) + [...new Set(data.rows.map(get))].sort().map(x => option(x,x)).join('')
   }
@@ -95,14 +78,12 @@ function row(r) {
 }
 
 function browse() {
-  const query = $('q').value.trim().toLowerCase().split(/\s+/)
+  const matches = findCourses(data.rows,$('q').value)
   const day = Number($('weekday').value)
-  const filtered = data.rows.filter(r => {
+  const filtered = matches.filter(r => {
     if ($('subject').value && subject(r)!==$('subject').value) return false
     if ($('type').value && r.type!==$('type').value) return false
     if ($('open').checked && r.status !== 'open') return false
-    const hay = [r.code,r.title,r.number,r.section,r.teachers,r.rooms].join(' ').toLowerCase()
-    if (!query.every(q => hay.includes(q))) return false
     if (day && (day===-1 ? parseMeetings(r).length : !parseMeetings(r).some(m=>m.day===day))) return false
     return !$('safe').checked || (!clash(r) && !analyse([r]).unknown.length)
   })
@@ -210,33 +191,6 @@ function weekly() {
     <div class="scroll"><div class="weekgrid"><span></span>${days.map(d=>'<b>周'+d+'</b>').join('')}<div>${hours}</div>${tracks}</div></div>`
 }
 
-async function history(previous) {
-  const tokenId = ++diffId
-  const other = snapshots.filter(s=>s.term===data.term && s.id!==sid)
-  const q = quality(data.rows)
-  const meta = snapshots.find(s=>s.id===sid)
-  $('history').innerHTML = `<h2>数据覆盖 · #${sid}</h2>
-    <p>导入于 ${new Date(meta.created).toLocaleString('zh-CN')} · 文件摘要 ${meta.digest.slice(0,12)}</p>
-    <div class="coverage">${[[q.missingTime,'未排时间的班'],[q.missingUnits,'未标学分的课'],
-      [q.missingCapacity,'余量未知的班'],[q.over,'人数超容量的班']].map(([n,t])=>'<div><b>'+n+'</b><small>'+t+'</small></div>').join('')}</div>
-    <p>共 ${qty(meta.total)} 班，其中 ${q.unavailable} 班未开放或状态未知。缺失字段不按零计算。</p>
-    <h2>快照对比</h2><p>以同一学期的另一份快照为基准，查看当前快照中的新增、移除和字段变化。</p>`
-  if (!other.length) {
-    $('history').innerHTML += '<div class="empty">导入同学期的第二份 CSV 后即可对比</div>'
-    return
-  }
-  const target = previous || other.find(s=>s.id<sid)?.id || other[0].id
-  $('history').innerHTML += '<select id="baseline" aria-label="对比基准">'+other.map(s=>
-    option(s.id,'基准 #'+s.id+' · 导入于 '+new Date(s.created).toLocaleString('zh-CN'))).join('')+'</select><div id="diff"></div>'
-  $('baseline').value = target
-  $('baseline').onchange = e=>history(Number(e.target.value)).catch(error)
-  const old = byId((await api('snapshot?id='+target)).rows)
-  if (tokenId!==diffId || tab!=='history') return
-  const changes = diffSections(old,index)
-  $('diff').innerHTML = '<p>'+changes.length+' 个教学班有变化</p>' + changes.map(([k,v])=>
-    '<div class="change"><b>'+esc(k)+'</b>　'+esc(v)+'</div>').join('')
-}
-
 function render() {
   if (!data) return
   items = plan().items
@@ -251,7 +205,7 @@ function render() {
   sidebar()
   if (tab==='browse') browse()
   if (tab==='week') weekly()
-  if (tab==='history') history().catch(error)
+  if (tab==='history') showHistory(data,snapshots,sid,load,toast,error)
 }
 
 document.addEventListener('click', e=>{
@@ -299,25 +253,7 @@ document.addEventListener('keydown',e=>{
     $('q').focus()
   }
 })
-$('importBtn').onclick = ()=>{
-  $('importError').textContent = ''
-  $('importForm').reset()
-  $('importDialog').showModal()
-}
-$('importForm').onsubmit = async e=>{
-  e.preventDefault()
-  const file = $('file').files[0]
-  e.submitter.disabled = true
-  try {
-    if (file.size>12*1024*1024) throw Error('文件超过 12 MiB')
-    const csv = new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer())
-    const result = await api('import',{term:$('term').value.trim(),csv})
-    await load(result.id)
-    $('importDialog').close()
-    toast('快照已保存到本机')
-  } catch (err) { $('importError').textContent = err.message }
-  finally { e.submitter.disabled = false }
-}
+bindImports(load,toast)
 $('calendar').onclick = ()=>{
   const text = toICS(selected)
   if (!text.includes('BEGIN:VEVENT')) return toast('没有可导出的已知日期')

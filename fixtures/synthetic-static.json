@@ -1,0 +1,69 @@
+{
+  "term_code": "0190",
+  "term": "示例春季",
+  "snapshot_date": "2030-01-01",
+  "synthetic": true,
+  "provenance": {
+    "source": "Synthetic · 纸艺学院"
+  },
+  "count": 2,
+  "subjects": [
+    "PAP",
+    "CLR"
+  ],
+  "courses": [
+    {
+      "code": "PAP 1001H",
+      "title": "立体纸艺与空间设计",
+      "subject": "PAP",
+      "catalog": "1001H",
+      "detail": {
+        "description": "沿折线构成立体结构，研究不同纸张的支撑性能。",
+        "units": "3",
+        "sample_section": "0001",
+        "class_dates": "01/07/2030 - 04/28/2030"
+      },
+      "sections": [
+        {
+          "class_number": "0001",
+          "section": "L01",
+          "type": "LEC",
+          "meetings": [
+            {
+              "day": "Mo",
+              "start": "09:00",
+              "end": "10:30",
+              "room": "纸艺楼 201",
+              "instructor": "示例甲"
+            }
+          ]
+        },
+        {
+          "class_number": "0002",
+          "section": "T01",
+          "type": "TUT",
+          "meetings": [
+            {
+              "day": "Tu",
+              "start": "14:00",
+              "end": "14:50",
+              "room": "工坊 02"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "code": "CLR 2010",
+      "title": "色彩构成",
+      "sections": [
+        {
+          "class_number": "0003",
+          "section": "L01",
+          "type": "LEC",
+          "meetings": []
+        }
+      ]
+    }
+  ]
+}

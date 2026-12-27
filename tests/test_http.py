@@ -91,6 +91,44 @@ class HttpTests(unittest.TestCase):
         self.assertEqual(snapshot, self.store.read(1))
         self.assertEqual(snapshot["plans"]["A"], {"revision": 1, "items": plan["items"]})
 
+    def test_preview_commit_and_switch_versions_with_stale_guard(self):
+        from test_importers import encode, v3_snapshot, static_snapshot
+        from base64 import b64encode
+        def payload(doc):
+            return {"term": "0102", "file": b64encode(encode(doc)).decode()}
+        first = payload(v3_snapshot())
+        preview = self.post("/api/preview", first)
+        self.assertEqual((preview["baseline"], preview["total"]), (0, 2))
+        self.assertEqual(self.get("/api/snapshots"), [])
+        commit = dict(first, expected=0, mode="version")
+        sid = self.post("/api/import", commit)["id"]
+        self.post("/api/import", commit, 409)
+        self.post("/api/import", dict(commit, term="0103"), 400)
+        self.post("/api/import", dict(commit, file="@@@"), 400)
+        second = payload(static_snapshot())
+        other = self.post("/api/import", dict(second, expected=sid, mode="archive"))
+        self.assertFalse(other["active"])
+        self.post("/api/activate", {"id": other["id"], "expected": other["id"]}, 409)
+        self.post("/api/activate", {"id": other["id"], "expected": sid})
+        self.assertEqual(self.get("/api/history")[0]["previous_id"], sid)
+        self.assertTrue(self.get("/api/snapshots")[0]["active"])
+        self.post("/api/activate", {"id": sid, "expected": other["id"]})
+        self.assertEqual(self.get("/api/snapshot?id=1")["rows"][0]["number"], "0001")
+
+    def test_file_preview_and_read_only_queries(self):
+        from base64 import b64encode
+        data = {"term": "Demo", "file": b64encode(app.TEMPLATE.read_bytes()).decode()}
+        self.assertEqual(self.post("/api/preview", data)["format"], "csv")
+        self.post("/api/preview", dict(data, term=""), 400)
+        self.post("/api/preview", dict(data, path="arbitrary"), 400)
+        self.post("/api/import", dict(data, mode="version", expected=0))
+        result = self.post("/api/query", {"name": "search_classes", "args": {"term": "Demo", "q": "101"}})
+        self.assertGreaterEqual(len(result["rows"]), 2)
+        self.post("/api/query", {"name": "search_classes", "args": {"term": "Demo", "db": "elsewhere"}}, 400)
+        self.post("/api/query", {"name": "save", "args": {}}, 400)
+        self.post("/api/activate", {"id": 1, "expected": 1})
+        self.assertEqual(len(self.get("/api/history")), 1)
+
     def test_external_link_reaches_only_the_static_shell(self):
         headers = [self.host_header, ("Sec-Fetch-Site", "cross-site"),
                    ("Sec-Fetch-Mode", "navigate"), ("Sec-Fetch-Dest", "document")]

@@ -1,0 +1,111 @@
+{
+  "schema_version": 3,
+  "term": "0190",
+  "term_label": "示例春季",
+  "source": "Synthetic · 纸艺学院",
+  "synthetic": true,
+  "subjects": [
+    "PAP",
+    "CLR"
+  ],
+  "collected_at": "2030-01-02T09:45:00+08:00",
+  "offerings": [
+    {
+      "course": {
+        "course_code": "PAP 1001H",
+        "title": "立体纸艺与空间设计",
+        "units": 3,
+        "description": "沿折线构成立体结构，研究不同纸张的支撑性能。"
+      },
+      "sections": [
+        {
+          "class_number": "0001",
+          "section": "L01",
+          "component": "LEC",
+          "enrolled": 19,
+          "capacity": 24,
+          "status": "开放",
+          "tutorial_selection": {
+            "status": "known",
+            "min_select": 1,
+            "max_select": 1,
+            "class_numbers": [
+              "0002"
+            ]
+          },
+          "meetings": [
+            {
+              "weekdays": [
+                1
+              ],
+              "start_minutes": 540,
+              "end_minutes": 630,
+              "room": "纸艺楼 201",
+              "instructor": "示例甲",
+              "start_date": "2030-01-07",
+              "end_date": "2030-04-28"
+            }
+          ]
+        },
+        {
+          "class_number": "0002",
+          "section": "T01",
+          "component": "TUT",
+          "enrolled": 8,
+          "capacity": 12,
+          "status": "开放",
+          "meetings": [
+            {
+              "weekdays": [
+                3
+              ],
+              "start_minutes": 840,
+              "end_minutes": 890,
+              "room": "工坊 02",
+              "instructor": "示例甲",
+              "start_date": "2030-01-07",
+              "end_date": "2030-04-28"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "course": {
+        "course_code": "CLR 2010",
+        "title": "色彩构成",
+        "units": 3,
+        "description": "以色彩对比与构图练习为主。"
+      },
+      "sections": [
+        {
+          "class_number": "0003",
+          "section": "L01",
+          "component": "LEC",
+          "enrolled": 19,
+          "capacity": 24,
+          "status": "开放",
+          "tutorial_selection": {
+            "status": "known",
+            "min_select": 0,
+            "max_select": 0,
+            "class_numbers": []
+          },
+          "meetings": [
+            {
+              "weekdays": [
+                1
+              ],
+              "start_minutes": 570,
+              "end_minutes": 690,
+              "room": "调色室 107",
+              "instructor": "示例乙",
+              "start_date": "2030-01-07",
+              "end_date": "2030-04-28"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

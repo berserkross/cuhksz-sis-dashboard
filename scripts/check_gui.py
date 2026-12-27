@@ -1,0 +1,119 @@
+"""Optional end-to-end regression in system Chrome. Every input is synthetic."""
+import argparse
+import os
+from pathlib import Path
+import sys
+import threading
+from contextlib import contextmanager
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+import app
+
+
+@contextmanager
+def running(path):
+    store = app.Store(path)
+    if not store.list():
+        store.ingest("演示", app.TEMPLATE.read_bytes())
+    with app.DashboardServer(store, port=0) as server:
+        thread = threading.Thread(target=server.serve_forever, args=(0.02,))
+        thread.start()
+        try:
+            yield "http://" + server.authority
+        finally:
+            server.shutdown()
+            thread.join()
+
+
+def import_file(page, filename, term=""):
+    page.locator("#importBtn").click()
+    page.locator("#file").set_input_files(ROOT / "fixtures" / filename)
+    page.locator("#term").fill(term)
+    page.locator("#upload").click()
+    page.locator("#mode").wait_for()
+    page.locator("#upload").click()
+    page.locator("#importDialog").wait_for(state="hidden")
+
+
+def choose(page, view):
+    page.locator('nav button[data-tab="' + view + '"]').click()
+
+
+def verify_ui(browser, work):
+    from playwright.sync_api import expect
+
+    path = work / "example.sqlite3"
+    faults = []
+    with running(path) as url:
+        page = browser.new_page(viewport={"width": 1440, "height": 950}, locale="zh-CN")
+        page.set_default_timeout(6000)
+        page.on("pageerror", lambda exc: faults.append(type(exc).__name__))
+        page.route("**/*", lambda route: route.continue_() if route.request.url.startswith(url + "/")
+                   else route.abort())
+        page.goto(url)
+        expect(page.locator("#results article")).to_have_count(4)
+        page.screenshot(path=work / "classes.png")
+        import_file(page, "synthetic.csv", "示例春季")
+        import_file(page, "synthetic-static.json")
+        import_file(page, "synthetic-v3.json")
+        page.locator("#q").fill("0001")
+        expect(page.locator("#results .section")).to_have_count(2)
+        page.locator('[data-detail="PAP1001H/0001"]').first.click()
+        expect(page.locator("#detail")).to_contain_text("纸艺")
+        page.locator('#detail [data-toggle]').click()
+        expect(page.locator("#picked")).to_contain_text("PAP1001H")
+        page.locator("#q").fill("CLR2010")
+        page.locator('#results [data-toggle="CLR2010/0003"]').click()
+        expect(page.locator("#warnings")).to_contain_text("冲突")
+        choose(page, "history")
+        expect(page.locator("#diff")).to_contain_text("差异")
+        page.once("dialog", lambda dialog: dialog.accept())
+        page.locator("#history [data-use]").first.click()
+        expect(page.locator("#snapshot option:checked")).to_contain_text("静态")
+        expect(page.locator("#picked")).to_contain_text("PAP1001H")
+        page.screenshot(path=work / "versions.png", full_page=True)
+        page.close()
+
+    # Re-open the exact file through a new Store and server with another port.
+    with running(path) as url:
+        page = browser.new_page(viewport={"width": 390, "height": 844}, locale="zh-CN")
+        page.set_default_timeout(6000)
+        page.on("pageerror", lambda exc: faults.append(type(exc).__name__))
+        page.route("**/*", lambda route: route.continue_() if route.request.url.startswith(url + "/")
+                   else route.abort())
+        page.goto(url)
+        expect(page.locator("#snapshot option:checked")).to_contain_text("静态")
+        expect(page.locator("#picked")).to_contain_text("PAP1001H")
+        expect(page.locator("#picked")).to_contain_text("CLR2010")
+        page.screenshot(path=work / "narrow.png", full_page=True)
+        assert page.locator("html").evaluate("(el) => el.scrollWidth <= el.clientWidth + 1"), "narrow overflow"
+        choose(page, "week")
+        expect(page.locator(".weekgrid")).to_be_visible()
+        page.close()
+    assert not faults, faults
+    print("PASS: CSV + static + v3, search, details, plans, conflict, diff, rollback, restart, narrow")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("output", type=Path, help="A new subdirectory of project tmp")
+    args = parser.parse_args()
+    work = args.output.resolve()
+    if not work.is_relative_to(ROOT / "tmp") or work == ROOT / "tmp":
+        parser.error("Choose a new directory below project tmp")
+    work.mkdir(parents=True, exist_ok=False)
+    for name in ("TEMP", "TMP", "TMPDIR"):
+        os.environ[name] = str(work)
+    from playwright.sync_api import sync_playwright
+    with sync_playwright() as driver:
+        browser = driver.chromium.launch(channel="chrome", headless=True, chromium_sandbox=True,
+                                         args=["--disable-background-networking", "--no-first-run"])
+        try:
+            verify_ui(browser, work)
+        finally:
+            browser.close()
+
+
+if __name__ == "__main__":
+    main()

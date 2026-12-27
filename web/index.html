@@ -11,7 +11,7 @@
 <body>
 <header><div class="wrap bar">
 <div class="brand"><svg viewBox="0 0 36 36" width="36" height="36" aria-hidden="true"><rect width="36" height="36" rx="11" fill="#5444ca"/><path d="m8 14 10-6 10 6-10 6z" fill="white"/><path d="m8 19 10 6 10-6M8 24l10 6 10-6" fill="none" stroke="#c4bdff" stroke-width="2.2"/></svg>SIS <span>Dashboard</span></div>
-<nav aria-label="主要功能"><button data-tab="browse" class="active">课程检索</button><button data-tab="week">我的课表</button><button data-tab="history">快照对比</button></nav>
+<nav aria-label="主要功能"><button data-tab="browse" class="active">课程检索</button><button data-tab="week">我的课表</button><button data-tab="history">数据与版本</button></nav>
 <div class="right"><span class="local"><i></i> 本机离线</span><button id="importBtn" class="border">导入数据</button></div>
 </div></header>
 <main class="wrap">
@@ -40,13 +40,15 @@
 <div class="actions"><button id="calendar" class="border">导出日历</button><button id="view" class="primary">查看周课表 →</button></div>
 </div><p class="note">方案自动保存在本机。加入方案不会更改 SIS 购物车或注册状态。开放状态与余量以 SIS 实时页面为准。</p></aside>
 </div></main>
-<dialog id="importDialog"><form id="importForm">
-<div class="row"><h2>导入教学班索引</h2><button type="button" aria-label="关闭" class="plain close">✕</button></div>
-<p>仅在本机解析 UTF-8 CSV。新文件会生成独立快照，同一学期沿用原方案。</p>
-<label>学期标识<input id="term" required maxlength="32" placeholder="例如 2620"></label>
-<label>教学班 CSV<input id="file" type="file" accept=".csv" required></label>
-<div class="row"><a href="/template.csv" download="synthetic.csv">下载合成模板</a><button class="primary">确认导入</button></div>
-<p id="importError" role="alert"></p></form></dialog>
+<dialog id="importDialog" aria-labelledby="importTitle"><form id="importForm">
+<div class="row"><h2 id="importTitle">导入开课数据</h2><button type="button" aria-label="关闭" class="plain close">✕</button></div>
+<p>支持 UTF-8 CSV、静态 JSON 与 v3 JSON，最大 12 MiB。预览后再保存，文件只在本机处理。</p>
+<label>数据文件<input id="file" type="file" accept=".csv,.json" required></label>
+<label>学期标识<input id="term" maxlength="32" placeholder="CSV 必填，JSON 留空自动识别"></label>
+<div id="preview" aria-live="polite"></div>
+<p id="importError" role="alert"></p>
+<div class="row"><div><small>下载合成样例</small><a href="/template.csv" download>CSV</a> · <a href="/synthetic-static.json" download>静态</a> · <a href="/synthetic-v3.json" download>v3</a></div><button id="upload" class="primary">预览数据</button></div>
+</form></dialog>
 <dialog id="detail"></dialog>
 <div role="status" id="toast" hidden></div>
 </body></html>

@@ -391,6 +391,27 @@ def _query(db, name, args):
     return {"snapshot_id": sid, "term": snapshot["term"], **data}
 
 
+def on_connection(db, name, args):
+    """Run the same read contract on a short-lived, host-selected connection."""
+    _validate(name, args)
+    factory = db.row_factory
+    flag = db.execute("PRAGMA query_only").fetchone()[0]
+    try:
+        result = _query(db, name, args)
+    finally:
+        db.rollback()
+        db.row_factory = factory
+        if not flag:
+            db.execute("PRAGMA query_only=OFF")
+    return _bounded(result)
+
+
+def _bounded(result):
+    if len(json.dumps(result, ensure_ascii=False, allow_nan=False).encode("utf-8")) > 1024 * 1024:
+        raise ValueError("查询结果过大，请减小分页或方案规模")
+    return result
+
+
 def execute(db_path, name, args: dict) -> dict:
     """Read one consistent snapshot of the database without initializing it."""
     _validate(name, args)
@@ -400,6 +421,4 @@ def execute(db_path, name, args: dict) -> dict:
             result = _query(db, name, args)
     except (OSError, sqlite3.Error):
         raise ValueError("无法读取本地快照数据库") from None
-    if len(json.dumps(result, ensure_ascii=False, allow_nan=False).encode("utf-8")) > 1024 * 1024:
-        raise ValueError("查询结果过大，请减小分页或方案规模")
-    return result
+    return _bounded(result)

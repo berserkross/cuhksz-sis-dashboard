@@ -22,6 +22,7 @@
 | 06:47 | `d545422` | 本地五项查询、CLI 与 MCP 的 17 项初始测试。 |
 | 06:49 | `b6b2178` | 双格式解析 12 项测试，实际两类文件、两份合成样本均在内存核对。 |
 | 06:51 | 本次暂停提交 | 修复含已知和待定时段的班次在查询和分析间丢失待核提示。新增回归，仍检查已知时段的冲突。 |
+| 02:39 | 网页三种文件、比较、切换和重开通过。运行 `python -B scripts/check_gui.py tmp/<新的测试目录>` 需系统 Chrome 与 Playwright，测试只使用合成库。下一步串行连接 SIS 查询。 |
 
 前三笔新增代码推送均已核对 Actions 成功。本次暂停提交以 `git log -1 --oneline -- docs/STATUS.md` 定位，按完整 SHA 查看[推送检查](https://github.com/berserkross/cuhksz-sis-dashboard/actions)。无须重建仓库或再次采集全量。
 
