@@ -20,6 +20,14 @@ class MaintenanceTests(unittest.TestCase):
         self.assertEqual(maintenance.check(backup.conn), (1, 6, 1))
         self.assertEqual(backup.read(self.sid), self.store.read(self.sid))
 
+    def test_catalog_body_checked_even_when_counts_match(self):
+        from dashboard.catalog import save_catalog
+        save_catalog(self.store.conn, [dict(code="PPR7777", title="Studio")], "file")
+        self.assertEqual(maintenance.check(self.store.conn), (1, 6, 0))
+        self.store.conn.execute("UPDATE catalog_entry SET fingerprint='broken'")
+        with self.assertRaises(ValueError):
+            maintenance.check(self.store.conn)
+
     def test_invalid_totals(self):
         self.store.conn.execute("UPDATE snapshot SET total=15")
         with self.assertRaises(ValueError):

@@ -16,7 +16,7 @@ export function importModes(view) {
   return modes
 }
 
-function fileData(file) {
+export function fileData(file) {
   if (!file || !file.size) throw Error('请选择非空的 CSV 或 JSON 文件')
   if (file.size > 12*1024*1024) throw Error('文件超过 12 MiB')
   return new Promise((resolve,reject)=>{

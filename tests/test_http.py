@@ -83,6 +83,29 @@ class HttpTests(unittest.TestCase):
             self.assertEqual(self.get("/api/health"), expected)
             self.get("/api/health?q=1", 404)
 
+    def test_catalog_upload_preview_terms_and_isolation(self):
+        import base64
+        raw = (app.ROOT / "fixtures" / "synthetic-catalog.json").read_bytes()
+        payload = dict(action="preview", file=base64.b64encode(raw).decode("ascii"))
+        path = "/api/catalog"
+        summary = self.post(path, payload)
+        self.assertEqual((summary["count"], summary["courses"], summary["synthetic"]), (3, 2, True))
+        search = dict(action="browse", synthetic=True)
+        self.assertEqual(self.post(path, search)["total"], 0)
+        save = dict(payload, action="import", digest=summary["digest"])
+        self.post(path, dict(save, digest="stale"), 400)
+        self.assertEqual(self.post(path, save)["added"], 3)
+        self.assertEqual(self.post(path, save)["added"], 0)
+        self.assertEqual(self.post(path, dict(action="browse"))["total"], 0)
+        self.assertEqual(self.post(path, search)["total"], 2)
+        row = self.post(path, dict(search, code="PAP 1001H"))["rows"][0]
+        self.assertEqual([v["version"] for v in row["versions"]], ["2", "1"])
+        self.assertEqual(row["terms"], [])
+        self.assertEqual(self.get("/api/snapshots"), [])
+        for bad in [dict(search, offset=-1), dict(search, synthetic=1), dict(search, url="x"),
+                    dict(payload, file="!"), dict(payload, file={}), dict(action="submit")]:
+            self.post(path, bad, 400)
+
     def test_snapshot_and_plan_round_trip(self):
         self.assertEqual(self.get("/api/snapshots"), [])
         payload = {"term": "演示", "csv": app.TEMPLATE.read_bytes().decode()}

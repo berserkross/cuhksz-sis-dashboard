@@ -7,6 +7,7 @@
 | 02:32 | 校验已有库并执行 `python -B scripts/maintenance.py backup`。在副本演练 v1 → v2、CSV 幂等、两个 JSON 来源、重启回滚与方案逐项一致，原库摘要未变。全量 93 项 Python、15 项 Node、JS 语法通过。下一步接入 HTTP 导入预览、切换与查询。无可用 SIS 标签页，登录需本人操作。 |
 | 02:39 | 网页三种文件、比较、切换和重开通过。运行 `python -B scripts/check_gui.py tmp/<新的测试目录>` 需系统 Chrome 与 Playwright，测试只使用合成库。下一步串行连接 SIS 查询。 |
 | 02:45 | 在独立系统 Chrome 上用 `scripts/check_connector.py` 验证离线查询。单课适配器与显式增量同步已接线。下一步适配目录与个人中心，实机验收单独记录。 |
+| 02:54 | `python -B -m unittest discover -s tests` 145 项通过。`scripts/check_gui.py` 与 `scripts/check_connector.py` 在系统 Chrome 验证目录和开课。`scripts/maintenance.py backup` 通过。下一步接入排课偏好、配对及方案对比。 |
 
 ## 历史记录 · Phase 0.5 暂停与恢复
 

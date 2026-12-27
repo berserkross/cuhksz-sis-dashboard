@@ -92,6 +92,27 @@ class GatewayTests(unittest.TestCase):
         self.assertEqual(self.store.read(base), saved)
         self.assertEqual(len(self.store.list()), 1)
 
+    def test_catalog_separate_preview_and_one_use(self):
+        from dashboard.catalog import browse
+        task = dict(action="catalog", code="ZZ 0007X")
+        entry = dict(code="ZZ0007X", title="Synthetic subject", other="EXCLUDED")
+        with patch.object(self.browser, "call", return_value=dict(state="success", entries=[entry])):
+            preview = self.gate.request(task)
+            self.assertNotIn("EXCLUDED", json.dumps(preview))
+            with self.store.db() as db:
+                self.assertEqual(browse(db)["total"], 0)
+            save = dict(APPLY, receipt=preview["receipt"])
+            self.assertEqual(self.gate.request(save)["catalog"]["added"], 1)
+            self.assertEqual(self.gate.request(save)["state"], "expired")
+            with self.store.db() as db:
+                self.assertEqual(browse(db)["rows"][0]["versions"][0]["source"], "sis")
+            self.assertEqual(self.store.list(), [])
+            for bad in [dict(entry, synthetic=True), dict(entry, code="ZZ0007"), {}]:
+                self.browser.call.return_value = dict(state="success", entries=[bad])
+                self.assertEqual(self.gate.request(task)["state"], "mismatch")
+            self.browser.call.return_value = dict(state="permission")
+            self.assertEqual(self.gate.request(task)["state"], "permission")
+
     def test_one_request_at_a_time(self):
         with self.gate.guard:
             self.assertEqual(self.gate.request(READ)["state"], "busy")

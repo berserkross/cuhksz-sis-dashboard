@@ -1,5 +1,6 @@
 """Offline integrity checks and non-overwriting SQLite recovery."""
 import argparse
+import hashlib
 import json
 import re
 import sqlite3
@@ -64,6 +65,15 @@ def check(db):
         for term, previous, dest in db.execute("SELECT term,previous_id,snapshot_id FROM activation"):
             if terms.get(dest) != term or (previous is not None and terms.get(previous) != term):
                 raise ValueError("Activation term mismatch")
+    if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='catalog_entry'").fetchone():
+        for demo, code, fingerprint, raw, checked, source in db.execute(
+                "SELECT synthetic,code,fingerprint,body,checked_at,source FROM catalog_entry"):
+            entry = json.loads(raw)
+            if (not isinstance(entry, dict) or not isinstance(checked, str)
+                    or entry.get("code") != code or entry.get("synthetic") is not bool(demo)
+                    or source not in ("file", "sis") or (demo and source == "sis")
+                    or hashlib.sha256(raw.encode()).hexdigest() != fingerprint):
+                raise ValueError("Invalid catalog entry")
     plans = 0
     for term, name, rev, body in db.execute("SELECT term,name,revision,body FROM plan"):
         items = json.loads(body)

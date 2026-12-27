@@ -4,6 +4,7 @@ import sqlite3
 from contextlib import contextmanager
 
 from . import versions
+from .catalog import ensure_catalog
 from .versions import FIELDS, LIMIT, parse_csv, prepare
 
 
@@ -12,6 +13,7 @@ class Store:
         self.path = path
         with self.db() as db:
             versions.migrate(db)
+            ensure_catalog(db)
 
     @contextmanager
     def db(self):

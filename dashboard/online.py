@@ -12,6 +12,7 @@ import sys
 import threading
 import time
 
+from .catalog import parse_catalog, save_catalog
 from .versions import prepare, pack
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -178,6 +179,22 @@ class Online:
         if action == "apply":
             _exact(data, "receipt")
             return self._apply(data["receipt"])
+        if action == "catalog":
+            _exact(data, "code")
+            code = _course(data["code"])
+            self.pending = None
+            reply = self.bridge.call(dict(action=action, code=code))
+            if reply["state"] != "success":
+                return result(reply["state"])
+            try:
+                entries = parse_catalog(pack(reply["entries"]).encode())
+                if len(entries) > 100 or any(e["code"] != code or e["synthetic"] for e in entries):
+                    return result("mismatch")
+            except (KeyError, TypeError, ValueError, RecursionError):
+                return result("mismatch")
+            receipt = secrets.token_urlsafe(18)
+            self.pending = (receipt, time.monotonic() + 600, entries, None)
+            return result("success", entries=entries, receipt=receipt)
         if action != "query":
             raise ValueError("只支持已验证的只读查询")
         _exact(data, "term", "code", "career")
@@ -211,5 +228,9 @@ class Online:
         self.pending = None
         if time.monotonic() > expires:
             return result("expired")
+        if base is None:
+            with self.store.db() as db:
+                db.execute("BEGIN IMMEDIATE")
+                return result("success", catalog=save_catalog(db, snap, "sis"))
         saved = self.store.install(snap, mode="merge" if base else "first_read", expected=base)
         return result("success", saved=saved)

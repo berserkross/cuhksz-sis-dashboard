@@ -1,0 +1,33 @@
+{
+  "synthetic": true,
+  "entries": [
+    {
+      "code": "PAP1001H",
+      "title": "纸艺实践（进阶）",
+      "units": 3,
+      "version": 2,
+      "effective": "2032-01-01",
+      "checked_at": "2031-12-20T16:00:00+08:00",
+      "description": "试验纸张的折叠与受力。所有示例均为虚构。",
+      "requirements": "完成纸艺工作坊或获得教师许可。",
+      "outline": "available"
+    },
+    {
+      "code": "PAP1001H",
+      "title": "纸艺实践（进阶）",
+      "units": 2,
+      "version": 1,
+      "effective": "2030-01-01",
+      "checked_at": "2030-01-03T12:00:00Z",
+      "description": "早期版本以剪裁和拼接为主。",
+      "outline": "unavailable"
+    },
+    {
+      "code": "INK3070",
+      "title": "水墨印迹",
+      "units": "2–3",
+      "description": "观察墨水扩散与纸纹的关系。",
+      "outline": "unknown"
+    }
+  ]
+}

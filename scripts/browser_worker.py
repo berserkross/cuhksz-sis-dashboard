@@ -9,6 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from dashboard.class_search import ClassSearchError, search_classes
+from dashboard.catalog import CatalogError, read_catalog
 from dashboard.online import result
 from dashboard.versions import pack
 
@@ -68,6 +69,11 @@ class Window:
             if action == "open":
                 page.bring_to_front()
             return result("ready")
+        if action == "catalog":
+            entries = read_catalog(page, request["code"])
+            if not allowed(page):
+                return result("login")
+            return {"state": "success", "entries": entries}
         if action != "query":
             return result("schema")
         doc = search_classes(page, request["term"], request["code"], career=request["career"])
@@ -90,7 +96,7 @@ def main():
                 try:
                     message = json.loads(raw)
                     reply = window.handle(message)
-                except ClassSearchError as exc:
+                except (ClassSearchError, CatalogError) as exc:
                     reply = result(exc.code)
                 except Exception as exc:
                     reply = result("timeout" if type(exc).__name__ == "TimeoutError" else "schema")

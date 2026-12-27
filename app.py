@@ -9,7 +9,7 @@ import sqlite3
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from dashboard import queries
+from dashboard import catalog_service, queries
 from scripts.launch import build_id
 from dashboard.online import Online
 from dashboard.importers import _object
@@ -27,6 +27,8 @@ STATIC = {
     "/common.js": (ROOT / "web/common.js", "text/javascript"),
     "/versions.js": (ROOT / "web/versions.js", "text/javascript"),
     "/online.js": (ROOT / "web/online.js", "text/javascript"),
+    "/catalog.js": (ROOT / "web/catalog.js", "text/javascript"),
+    "/synthetic-catalog.json": (ROOT / "fixtures/synthetic-catalog.json", "application/json"),
     "/synthetic-static.json": (ROOT / "fixtures/synthetic-static.json", "application/json"),
     "/synthetic-v3.json": (ROOT / "fixtures/synthetic-v3.json", "application/json"),
     "/planner.js": (ROOT / "web/planner.js", "text/javascript"),
@@ -35,6 +37,7 @@ STATIC = {
 }
 UPLOAD_LIMIT = 16 * 1024 * 1024 + 2048
 BODY_LIMITS = {"/api/plan": 64 * 1024, "/api/import": UPLOAD_LIMIT, "/api/sis": 4096,
+               "/api/catalog": UPLOAD_LIMIT,
                "/api/preview": UPLOAD_LIMIT, "/api/activate": 1024, "/api/query": 64 * 1024}
 CSP = (
     "default-src 'none'; img-src data:; script-src 'self'; style-src 'self' 'unsafe-inline'; "
@@ -201,6 +204,8 @@ class Handler(BaseHTTPRequestHandler):
         if not isinstance(body, dict):
             return self.fail(400, "需要 JSON 对象")
         store = self.server.store
+        if self.path == "/api/catalog":
+            return self.respond(catalog_service.request(store, body))
         if self.path == "/api/sis":
             return self.respond(self.server.online.request(body))
         if self.path == "/api/query":

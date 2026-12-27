@@ -11,7 +11,7 @@
 <body>
 <header><div class="wrap bar">
 <div class="brand"><svg viewBox="0 0 36 36" width="36" height="36" aria-hidden="true"><rect width="36" height="36" rx="11" fill="#5444ca"/><path d="m8 14 10-6 10 6-10 6z" fill="white"/><path d="m8 19 10 6 10-6M8 24l10 6 10-6" fill="none" stroke="#c4bdff" stroke-width="2.2"/></svg>SIS <span>Dashboard</span></div>
-<nav aria-label="主要功能"><button data-tab="browse" class="active">课程检索</button><button data-tab="week">我的课表</button><button data-tab="history">数据与版本</button></nav>
+<nav aria-label="主要功能"><button data-tab="browse" class="active">课程检索</button><button data-tab="catalog">课程目录</button><button data-tab="week">我的课表</button><button data-tab="history">数据与版本</button></nav>
 <div class="right"><button id="sisBtn" class="border">SIS 查询</button><button id="importBtn" class="border">导入数据</button></div>
 </div></header>
 <main class="wrap">
@@ -31,6 +31,16 @@
 <div class="count"><strong id="count" aria-live="polite">正在读取快照…</strong>
 <select id="sort" aria-label="排序"><option value="code">按课程代码</option><option value="free">按剩余座位</option><option value="units">按学分</option></select></div>
 <div id="results"></div><div id="pages"></div>
+</section>
+<section id="catalog" hidden>
+<div class="panel tools">
+<div class="search"><input id="catSearch" type="search" aria-label="搜索课程目录" placeholder="搜索课号、名称、描述或修读要求" maxlength="256"></div>
+<div class="filters"><select id="catSubject" aria-label="目录学科"><option value="">全部学科</option></select>
+<select id="catDemo" aria-label="目录范围"><option value="false">本机课程</option><option value="true">演示课程</option></select>
+<button class="primary" id="catOpen">更新目录</button></div></div>
+<div class="count"><strong id="catCount" role="status"></strong><small id="catCoverage"></small></div>
+<div id="catRows"></div>
+<div class="catPager"><button class="border" id="catBack">上一页</button><span id="catPage"></span><button class="border" id="catNext">下一页</button></div>
 </section>
 <section id="week" hidden class="panel"></section>
 <section id="history" hidden class="panel"></section>
@@ -61,6 +71,18 @@
 <label>修读层次<select id="career"><option value="">全部</option><option value="UGRD">本科</option><option value="TPG">授课型研究生</option><option value="RPG">研究型研究生</option></select></label>
 </div><button class="primary">只读查询</button></form>
 <div id="liveRows" aria-live="polite"></div></dialog>
+<dialog id="catDialog" aria-labelledby="catTitle">
+<div class="row"><h2 id="catTitle">更新课程目录</h2><button class="plain close" aria-label="关闭">✕</button></div>
+<p>导入本机目录或在专用 Chrome 中查看一门课程。目录单独保存，不更改开课快照。</p>
+<label>课程目录 JSON · <a href="/synthetic-catalog.json" download>下载合成示例</a><input type="file" id="catFile" accept=".json"></label>
+<button class="border" data-cat-action="file">预览文件</button>
+<h3>SIS 只读查询</h3><p>本人完成认证后，进入「课程目录 → 浏览目录」。仅核对可见信息，不下载大纲或附件。</p>
+<div class="filters"><button class="border" data-cat-action="open">打开专用 Chrome</button><button class="plain" data-cat-action="disconnect">断开并关闭</button></div>
+<label>完整课程代码<input id="catCode" maxlength="40" autocomplete="off"></label>
+<button class="border" data-cat-action="catalog">查询目录</button>
+<div role="status" class="notice" id="catOutput"></div>
+<button class="primary" id="catSave" data-cat-action="save" hidden>保存到本机目录</button>
+</dialog>
 <dialog id="detail"></dialog>
 <div role="status" id="toast" hidden></div>
 </body></html>

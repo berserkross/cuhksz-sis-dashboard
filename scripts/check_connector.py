@@ -8,6 +8,7 @@ sys.path.insert(0, str(ROOT))
 
 from dashboard.class_search import ClassSearchError, search_classes
 from dashboard.versions import prepare
+from dashboard.catalog import CatalogError, read_catalog
 
 
 MOCK = """
@@ -51,6 +52,47 @@ displayForm()
 """
 
 
+CATALOG = """
+<html lang="en"><meta charset="utf-8">
+<h1>Browse Course Catalog</h1><span id="DERIVED_SSS_BCC_SSR_ALPHANUM$1">P</span>
+<a href="#" id="DERIVED_SSS_BCC_SSR_EXPAND_COLLAPS$1" aria-expanded="true">Collapse PAP</a>
+<table><tr><td><span id="CRSE_NBR$0">1001H</span></td>
+<td><a href="#" id="CRSE_TITLE$0" onclick="readCourse(); return false">Paper Art</a></td></tr></table>
+<script>
+function readCourse(){
+ document.body.innerHTML = '<h1 id="DERIVED_CRSECAT_DESCR200">PAP 1001H - Paper Art</h1>' +
+   '<dl><dt>Units</dt><dd>3</dd><dt>Description</dt><dd>Folded objects</dd></dl>' +
+   '<span>Enrollment Requirements: Introductory course</span><p>Currently no course outline</p>'
+}
+</script></html>
+"""
+
+
+def verify_catalog(browser):
+    context = browser.new_context(offline=True, service_workers="block", accept_downloads=False)
+    context.route("**/*", lambda route: route.abort())
+    try:
+        page = context.new_page()
+        page.set_content('<iframe name="TargetContent" width="1000" height="500"></iframe>')
+        target = page.frame(name="TargetContent")
+        target.set_content(CATALOG)
+        entries = read_catalog(page, "PAP1001H")
+        assert len(entries) == 1
+        row = entries[0]
+        assert row["requirements"] == "Introductory course" and row["units"] == "3"
+        assert row["outline"] == "unavailable" and row["code"] == "PAP1001H"
+        target.set_content("<h2>Permission denied</h2>")
+        try:
+            read_catalog(page, "PAP1001H")
+        except CatalogError as exc:
+            assert exc.code == "permission"
+        else:
+            raise AssertionError("Catalog permission notice missed")
+        print("PASS: Browse Catalog, frame, details, missing outline and denied access")
+    finally:
+        context.close()
+
+
 def verify_classes(browser):
     context = browser.new_context(offline=True, service_workers="block", accept_downloads=False)
     context.route("**/*", lambda route: route.abort())
@@ -91,5 +133,6 @@ if __name__ == "__main__":
                                         args=["--disable-background-networking", "--no-first-run"])
         try:
             verify_classes(chrome)
+            verify_catalog(chrome)
         finally:
             chrome.close()

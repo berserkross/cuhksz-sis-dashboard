@@ -22,6 +22,14 @@ uv run --offline --no-project --python 3.12 --with playwright==1.65.2 --with gre
 uv run --offline --no-project --python 3.12 --with playwright==1.65.2 --with greenlet==3.5.6 python -I -B scripts/check_gui.py tmp/gui-check
 ```
 
+## 课程目录
+
+**课程目录 → 更新目录** 提供本机 JSON 与专用 Chrome 两种来源。JSON 接受按课号索引的对象，或 `entries` 列表，示例为 [synthetic-catalog.json](../fixtures/synthetic-catalog.json)。点击预览并核对范围后再保存。演示与非演示记录不能混存。变更的内容保留多版，内容相同仅在观察时间较新时更新。
+
+在校方专用窗口进入[浏览目录](https://registry.cuhk.edu.cn/en/node/443)，输入含字母后缀的完整课号。仅打开学科、所选课程的可见详情，不跟随大纲或下载链接。多份资料缺少明确归属、权限改变或分页有缺失时停止。看到一个入口不能证明可以下载、适用某个学期或满足修读条件。单次查询后如需再查，请在校方窗口手动回到浏览目录。
+
+开课学期来自各学期当前版本，点学期可回到对应班次。未观察到开课只表示本机已收录的活动版本无记录。独立目录条目不会修改开课表、容量或个人方案。
+
 ## 日常使用
 
 1. 在项目根目录双击 `run.cmd`，或执行 `python -B app.py`，用 Chrome 打开 http://127.0.0.1:8716/ 。首次运行会自动创建 SQLite 数据库，空库装入合成演示。启动器检查本机端口上的首页是否与当前版本相同，已有同版本服务时直接复用。

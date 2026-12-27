@@ -78,3 +78,11 @@ summary{cursor:pointer}#diff dl{font-size:13px}.pager{display:flex;align-items:c
 #liveRows:not(:empty){margin-top:18px;padding-top:15px;border-top:1px solid var(--line)}
 #liveRows .revision{padding:10px 0}.revision small{display:block;white-space:normal}
 @media(max-width:590px){.liveFields{grid-template-columns:1fr 1fr}.liveFields label:last-child{grid-column:1/-1;margin-bottom:14px}}
+#catRows{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.catalogCard{padding:20px;display:flex;flex-direction:column;margin:0;overflow-wrap:anywhere}
+.catalogCard h3{margin:12px 0 6px}.catalogCard p{margin:0 0 18px;color:var(--soft);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.catalogCard .tags{margin-top:auto;flex-wrap:wrap}.catalogCard .border{margin-left:auto}
+.catVersion{border-top:1px solid var(--line);margin-top:16px;padding:18px 0 0;overflow-wrap:anywhere}
+.catVersion p{white-space:pre-line}.catPager{display:flex;gap:16px;align-items:center;justify-content:center;margin:18px auto}
+#catOutput:empty{display:none}
+@media(max-width:800px){#catRows{grid-template-columns:minmax(0,1fr)}}

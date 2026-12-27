@@ -192,6 +192,29 @@ function weekly() {
     <div class="scroll"><div class="weekgrid"><span></span>${days.map(d=>'<b>周'+d+'</b>').join('')}<div>${hours}</div>${tracks}</div></div>`
 }
 
+const current = () => snapshots.find(s=>s.id===sid)
+let catalog
+async function openCatalog() {
+  try {
+    if (!catalog) {
+      const {bindCatalog} = await import('./catalog.js')
+      catalog ||= bindCatalog(current, async (term, code)=>{
+        const dest = snapshots.find(s=>s.active && s.term===term && s.synthetic===($('catDemo').value==='true'))
+        if (!dest) return toast('未找到开课版本，请重新载入。')
+        try {
+          if (dest.id!==sid) await load(dest.id)
+          tab='browse'
+          reset()
+          $('q').value=code
+          render()
+          scrollTo(0,0)
+        } catch(e) {error(e)}
+      }, toast)
+    }
+    await catalog()
+  } catch (e) { error(e) }
+}
+
 function render() {
   if (!data) return
   items = plan().items
@@ -205,6 +228,7 @@ function render() {
   }
   sidebar()
   if (tab==='browse') browse()
+  if (tab==='catalog') openCatalog()
   if (tab==='week') weekly()
   if (tab==='history') showHistory(data,snapshots,sid,load,toast,error)
 }
