@@ -287,9 +287,14 @@ function weekly() {
   const tracks = days.map((d,i)=>{
     const group = placeMeetings(meetings.filter(m=>m.day===i+1))
     return '<div class="track">'+group.map(m=>{
-      const width = m.width
-      return `<button class="meeting" data-detail="${key(m.r)}" style="top:${m.start-first*60}px;height:${m.end-m.start}px;left:${m.col*width}%;width:${width}%;--mark:${color(m.r)}">
-        ${m.r.code}<br>${esc(m.r.section)} · ${Math.floor(m.start/60)}:${String(m.start%60).padStart(2,'0')}<br>${esc(m.room)}</button>`
+      const width = m.width, duration = m.end-m.start
+      const clock = n => String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0')
+      const lines = [m.r.code, m.r.section+' · '+clock(m.start), m.room]
+      const description = [m.r.code,m.r.section,'周'+d,clock(m.start)+'–'+clock(m.end),m.room,'点击查看班次'].filter(Boolean).join(' ')
+      const visible = duration >= 50 ? 3 : duration >= 36 ? 2 : 1
+      return `<button class="meeting" data-detail="${key(m.r)}" aria-label="${esc(description)}" title="${esc(description)}"
+        style="top:${m.start-first*60}px;height:${duration}px;left:${m.col*width}%;width:${width}%;--mark:${color(m.r)}">
+        ${lines.slice(0,visible).filter(Boolean).map(line=>`<span>${esc(line)}</span>`).join('')}</button>`
     }).join('')+'</div>'
   }).join('')
   const context={id:sid,name,plan:plan(),plans:data.plans,index}
@@ -399,7 +404,7 @@ document.addEventListener('click', e=>{
     browse()
     $('browse').scrollIntoView()
   }
-  if (b.parentElement.id==='plans') {
+  if (b.parentElement?.id==='plans') {
     name = b.textContent
     render()
   }

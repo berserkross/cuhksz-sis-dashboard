@@ -132,6 +132,14 @@ class QueryTests(unittest.TestCase):
         self.assertIsNone(records[1]["coverage"]["observed"])
         self.assertIsNone(records[1]["coverage"]["origin"])
 
+    def test_legacy_fallback_import_date_is_not_a_collection_timestamp(self):
+        metadata(self.db)
+        self.db.execute("ALTER TABLE snapshot_meta ADD COLUMN warnings TEXT DEFAULT '[]'")
+        self.db.execute("UPDATE snapshot_meta SET observed=?,warnings=? WHERE snapshot_id=1",
+                        ("2032-01-02", json.dumps(["缺少快照采集时间，observed 使用本地导入日期，未补写教学班采集时间。"])))
+        records = self.run_query("list_terms", term="Demo")["snapshots"]
+        self.assertIsNone(records[1]["coverage"]["observed"])
+
     def test_code_suffix_and_number_expand_only_same_course(self):
         for args in ({"q": "abc 1001 h"}, {"q": "0002"}, {"number": "0001"}, {"code": "abc 1001H"}):
             self.assertEqual(self.search(**args), ["0001", "0002"])

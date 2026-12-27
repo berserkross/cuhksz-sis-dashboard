@@ -8,6 +8,7 @@ from collections import Counter
 from datetime import datetime, timedelta, timezone
 
 from .importers import _BAD, _load, convert_document
+from .provenance import source_time
 
 
 FIELDS = "code title number section type status enrolled capacity teachers rooms time dates units seen requirements".split()
@@ -462,6 +463,7 @@ def listing(db):
         item = dict(zip(fields, row))
         for key in ("filters", "subjects", "warnings"):
             item[key] = json.loads(item[key])
+        item["observed"] = source_time(item["observed"], item["warnings"])
         item.update(active=bool(item["active"]), complete=bool(item["complete"]),
                     synthetic=item["identity"] == "demo")
         records.append(item)

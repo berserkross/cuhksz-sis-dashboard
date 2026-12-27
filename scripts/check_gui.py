@@ -30,6 +30,40 @@ def running(path, bridge=None):
             thread.join()
 
 
+def open_page(browser, url, width, height, faults, *, interrupt=False):
+    """Record only fixed start-up paths and status codes in synthetic CI diagnostics."""
+    from playwright.sync_api import expect
+    page = browser.new_page(viewport={"width": width, "height": height}, locale="zh-CN")
+    page.set_default_timeout(10000)
+    page.on("pageerror", lambda exc: faults.append(type(exc).__name__))
+    page.route("**/*", lambda route: route.continue_() if route.request.url.startswith(url + "/")
+               else route.abort())
+    failed = []
+
+    def note_failure(request, status):
+        path = request.url.removeprefix(url).split("?", 1)[0]
+        if path in app.STATIC or path in ("/api/snapshots", "/api/snapshot"):
+            failed.append((path, status))
+
+    page.on("requestfailed", lambda req: note_failure(req, req.failure))
+    page.on("response", lambda r: note_failure(r.request, r.status) if r.status >= 400 else None)
+    if interrupt:
+        page.route(url + "/planner.js", lambda route: route.abort(), times=1)
+    page.goto(url)
+    if interrupt:
+        expect(page.locator("#error")).to_contain_text("页面组件加载失败")
+        assert any(path == "/planner.js" for path, _ in failed)
+        failed.clear()
+        page.locator("#error button").click()
+    try:
+        expect(page.locator("#snapshot option:checked")).to_be_attached(timeout=15000)
+    except AssertionError as error:
+        print("Startup diagnostics:", failed, faults, "alert:", page.locator("#error").is_visible(), flush=True)
+        raise AssertionError("Dashboard did not finish loading after navigation") from error
+    assert not failed, failed
+    return page
+
+
 def import_file(page, filename, term=""):
     page.locator("#importBtn").click()
     page.locator("#file").set_input_files(ROOT / "fixtures" / filename)
@@ -82,6 +116,9 @@ def verify_planner(page, work):
     expect(page.locator("#manualReport")).to_contain_text("完整可行")
     expect(page.locator("#picked .picked")).to_have_count(2)
     expect(page.locator(".meeting")).to_have_count(2)
+    assert page.locator(".meeting").evaluate_all(
+        "(items) => items.every(e=>e.getAttribute('aria-label').includes('周') && e.scrollHeight <= e.clientHeight+1)")
+    expect(page.locator(".meeting").nth(1).locator("span")).to_have_count(3)
     # Exercise the same copy handler without modifying the user's clipboard.
     page.evaluate("""() => Object.defineProperty(navigator,'clipboard',
                     {value:{writeText:async t=>{window.syntheticCopy=t}}})""")
@@ -135,6 +172,8 @@ def layout_check(page, work):
     from playwright.sync_api import expect
     for width in (320, 390, 768, 1024, 1280):
         page.set_viewport_size({"width": width, "height": 860})
+        if width <= 390:
+            assert page.locator("#snapshot").evaluate("(el) => el.clientWidth >= innerWidth - 34")
         for tab in ("overview", "catalog", "week", "personal", "history", "browse"):
             choose(page, tab)
             expect(page.locator("#" + tab)).to_be_visible()
@@ -198,11 +237,8 @@ def verify_on_demand(browser, work):
     path = work / "on-demand.sqlite3"
     bridge = FixtureBridge()
     with running(path, bridge) as url:
-        page = browser.new_page(viewport={"width": 390, "height": 844}, locale="zh-CN")
-        page.set_default_timeout(7500)
-        page.route("**/*", lambda route: route.continue_() if route.request.url.startswith(url + "/")
-                   else route.abort())
-        page.goto(url)
+        faults = []
+        page = open_page(browser, url, 390, 844, faults, interrupt=True)
         expect(page.locator("#results article")).to_have_count(4)
 
         def query(code):
@@ -246,6 +282,7 @@ def verify_on_demand(browser, work):
         expect(page.locator("#results .section")).to_have_count(3)
         expect(page.locator("#picked")).to_contain_text("PAP1001H")
         assert bridge.calls == ["PAP1001H"] * 2 + ["CLR2010"] * 6
+        assert not faults, faults
         page.close()
     store = app.Store(path)
     merged = store.list()[0]
@@ -267,11 +304,7 @@ def verify_large_list(browser, work):
     app.Store(path).ingest("演示", "\n".join(lines).encode("utf-8"))
     with running(path) as url:
         faults = []
-        page = browser.new_page(viewport={"width": 1280, "height": 820}, locale="zh-CN")
-        page.on("pageerror", lambda exc: faults.append(type(exc).__name__))
-        page.route("**/*", lambda route: route.continue_() if route.request.url.startswith(url + "/")
-                   else route.abort())
-        page.goto(url)
+        page = open_page(browser, url, 1280, 820, faults)
         expect(page.locator("#count")).to_contain_text("2,001 门课程")
         expect(page.locator("#count")).to_contain_text("3,000 个教学班")
         # Dispatch both changes synchronously so an unfinished render must be superseded.
@@ -307,12 +340,7 @@ def verify_ui(browser, work):
     path = work / "example.sqlite3"
     faults = []
     with running(path) as url:
-        page = browser.new_page(viewport={"width": 1440, "height": 950}, locale="zh-CN")
-        page.set_default_timeout(6000)
-        page.on("pageerror", lambda exc: faults.append(type(exc).__name__))
-        page.route("**/*", lambda route: route.continue_() if route.request.url.startswith(url + "/")
-                   else route.abort())
-        page.goto(url)
+        page = open_page(browser, url, 1440, 950, faults)
         expect(page.locator("#results article")).to_have_count(4)
         page.screenshot(path=work / "classes.png")
         overview_check(page, work)
@@ -393,16 +421,11 @@ def verify_ui(browser, work):
 
     # Re-open the exact file through a new Store and server with another port.
     with running(path) as url:
-        page = browser.new_page(viewport={"width": 390, "height": 844}, locale="zh-CN")
-        page.set_default_timeout(6000)
-        page.on("pageerror", lambda exc: faults.append(type(exc).__name__))
-        page.route("**/*", lambda route: route.continue_() if route.request.url.startswith(url + "/")
-                   else route.abort())
-        page.goto(url)
+        page = open_page(browser, url, 390, 844, faults)
         expect(page.locator("#snapshot option:checked")).to_contain_text("静态")
         expect(page.locator("#picked")).to_contain_text("PAP1001H")
         expect(page.locator("#picked")).to_contain_text("CLR2010")
-        page.screenshot(path=work / "narrow.png", full_page=True)
+        page.screenshot(path=work / "narrow.png")
         assert page.locator("html").evaluate("(el) => el.scrollWidth <= el.clientWidth + 1"), "narrow overflow"
         choose(page, "week")
         expect(page.locator(".weekgrid")).to_be_visible()
@@ -410,9 +433,15 @@ def verify_ui(browser, work):
         expect(page.locator('#picked [data-toggle="PAP1001H/0001"]')).to_be_disabled()
         expect(page.locator("#manualReport")).to_contain_text("配对未知")
         assert page.locator("html").evaluate("(el) => el.scrollWidth <= el.clientWidth + 1")
-        page.screenshot(path=work / "mobile-planning.png", full_page=True)
+        page.screenshot(path=work / "mobile-planning.png")
         layout_check(page, work)
         page.close()
+        # Cold loads use independent Chrome contexts, never reload-and-ignore a failure.
+        for width in (320, 768, 1280):
+            page = open_page(browser, url, width, 820, faults)
+            expect(page.locator("#snapshot option:checked")).to_contain_text("静态")
+            expect(page.locator("#picked")).to_contain_text("PAP1001H")
+            page.close()
     assert not faults, faults
     print("PASS: CSV + static + v3, catalog, consent, filters, solving, comparison, ICS, rollback, restart, narrow")
 

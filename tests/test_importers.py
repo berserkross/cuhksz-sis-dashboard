@@ -2,7 +2,6 @@
 
 import json
 import unittest
-from datetime import date
 
 from dashboard.importers import parse_json
 
@@ -131,8 +130,8 @@ class ImportTests(unittest.TestCase):
         item["course"]["units"] = None
         item["sections"][0].update(status=None, tutorial_selection={"status": "unknown"})
         out = parse_json(encode(doc))
-        date.fromisoformat(out["observed"])
-        self.assertTrue(any("导入日期" in w for w in out["warnings"]))
+        self.assertEqual(out["observed"], "")
+        self.assertTrue(any("缺少快照采集时间" in w for w in out["warnings"]))
         a = out["rows"][0]
         self.assertEqual((a["seen"], a["units"], a["raw_status"]), ("", "", ""))
         self.assertEqual(a["status"], "unknown")

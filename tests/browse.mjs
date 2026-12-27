@@ -185,6 +185,9 @@ test('列表分帧可中断，筛选、翻页、切换方案与快照不会混�
   listing = snapshots
   await switchTo(1)
   assert.equal(element('error').hidden,true,element('error').textContent)
+  assert.doesNotThrow(() => events.click({target:{closest:()=>({
+    dataset:{live:'apply'}, parentElement:null, hasAttribute:()=>false, classList:{contains:()=>false}
+  })}}))
   assert.equal(results.children.length,10)
   assert.ok(shown().length>0 && shown().length<1000)
   assert.equal(results['aria-busy'],'true')

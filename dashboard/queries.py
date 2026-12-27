@@ -9,9 +9,10 @@ import json
 import re
 import sqlite3
 from contextlib import closing
-from datetime import datetime
 from itertools import groupby
 from pathlib import Path
+
+from .provenance import source_time
 
 
 class ArgumentError(ValueError):
@@ -111,9 +112,10 @@ def _active(db, tables, term):
     return row[0]
 
 
-def _coverage(db, sid):
+def _coverage(db, sid, has_warnings):
     # Uploaded source labels, filter values and user-supplied names stay local.
-    meta = db.execute("SELECT format,scope,complete,identity,observed,subjects "
+    warning_field = "warnings" if has_warnings else "'[]'"
+    meta = db.execute(f"SELECT format,scope,complete,identity,observed,subjects,{warning_field} AS notices "
                       "FROM snapshot_meta WHERE snapshot_id=?", (sid,)).fetchone()
     if not meta:
         return None
@@ -121,12 +123,9 @@ def _coverage(db, sid):
     def known(key, choices):
         return meta[key] if meta[key] in choices else None
 
-    stamp = meta["observed"]
     try:
-        if not isinstance(stamp, str) or not re.fullmatch(r"\d{4}-\d\d-\d\d[0-9T :.+Z-]{0,32}", stamp):
-            raise ValueError
-        datetime.fromisoformat(stamp)
-    except ValueError:
+        stamp = source_time(meta["observed"], json.loads(meta["notices"])) or None
+    except (TypeError, ValueError, RecursionError):
         stamp = None
     count = None
     try:
@@ -151,11 +150,12 @@ def _list_terms(db, tables, args):
         + " ORDER BY id DESC LIMIT ? OFFSET ?", (*values, limit, offset)
     )
     snapshots, active = [], {}
+    has_warnings = any(c[1] == "warnings" for c in db.execute("PRAGMA table_info(snapshot_meta)"))
     for row in rows:
         term = row["term"]
         if term not in active:
             active[term] = _active(db, tables, term)
-        coverage = _coverage(db, row["id"]) if "snapshot_meta" in tables else None
+        coverage = _coverage(db, row["id"], has_warnings) if "snapshot_meta" in tables else None
         snapshots.append({**row, "active": row["id"] == active[term], "coverage": coverage})
     return dict(snapshots=snapshots, total=total, limit=limit, offset=offset)
 

@@ -89,6 +89,21 @@ class Versions(unittest.TestCase):
         self.assertEqual(self.current(), [second])
         self.assertEqual(maintenance.check(self.s.conn), (2, 5, 1))
 
+    def test_unknown_time_stays_unknown_on_new_and_legacy_snapshots(self):
+        doc = example("0187")
+        doc.pop("collected_at")
+        first = candidate(doc)
+        self.assertEqual(first["observed"], "")
+        self.assertTrue(first["rows"][0]["seen"])
+        sid = self.s.install(first)["id"]
+        self.assertEqual(self.s.list()[0]["observed"], "")
+        with self.s.conn:
+            self.s.conn.execute("UPDATE snapshot_meta SET observed=?,warnings=? WHERE snapshot_id=?",
+                                ("2040-04-01", json.dumps(["缺少快照采集时间，observed 使用本地导入日期，未补写教学班采集时间。"]), sid))
+        self.assertEqual(self.s.list()[0]["observed"], "")
+        self.assertEqual(self.s.conn.execute("SELECT observed FROM snapshot_meta WHERE snapshot_id=?",
+                                             (sid,)).fetchone()[0], "2040-04-01")
+
     def test_cross_term_and_demo_isolation(self):
         other = self.s.install(candidate(example("0203")))["id"]
         fixture = self.s.install(candidate(v3_snapshot()))["id"]

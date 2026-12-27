@@ -23,6 +23,7 @@ HOST = "127.0.0.1"
 PORT = 8716
 STATIC = {
     "/": (ROOT / "web/index.html", "text/html"),
+    "/boot.js": (ROOT / "web/boot.js", "text/javascript"),
     "/app.js": (ROOT / "web/app.js", "text/javascript"),
     "/common.js": (ROOT / "web/common.js", "text/javascript"),
     "/versions.js": (ROOT / "web/versions.js", "text/javascript"),
@@ -49,6 +50,9 @@ CSP = (
 
 
 class DashboardServer(ThreadingHTTPServer):
+    # Several ES modules and browser preconnects can arrive in the same burst.
+    request_queue_size = 32
+
     def __init__(self, store, port=PORT):
         self.store = store
         self.build = build_id()

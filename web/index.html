@@ -6,7 +6,7 @@
 <title>课程工作台 · SIS Dashboard</title>
 <link rel="stylesheet" href="/style.css">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%234f46d1'/%3E%3Cpath d='M5 14 16 7l11 7-11 7z' fill='white'/%3E%3C/svg%3E">
-<script type="module" src="/app.js"></script>
+<script type="module" src="/boot.js"></script>
 </head>
 <body>
 <header class="rail">
@@ -37,6 +37,7 @@
   <div><div class="eyebrow" id="english" lang="en">Classes</div><h1 id="heading">开课检索</h1></div>
   <div class="origin"><span class="pill" id="coverageTag"></span><span id="updated"></span></div>
 </div>
+<noscript>本机课表需要启用 JavaScript，请检查 Chrome 的站点设置。</noscript>
 <div id="error" role="alert" hidden></div>
 <div id="demoHelp" hidden><strong>这是合成示例</strong>　先试试搜索或排课，点击「导入数据」载入本机 CSV、静态 JSON 或 v3 JSON。<button class="plain" id="demoImport">选择文件 →</button></div>
 <div class="layout">

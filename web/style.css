@@ -78,7 +78,10 @@ dl{display:grid;grid-template-columns:82px 1fr;gap:10px}dt{color:var(--soft)}dd{
 #toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:var(--ink);color:white;border-radius:10px;padding:12px 20px;z-index:5}
 .scroll{overflow:auto}.weekgrid{display:grid;grid-template-columns:50px repeat(7,minmax(83px,1fr));min-width:690px;text-align:center;gap:2px;font-size:12px}
 .track{position:relative;background:repeating-linear-gradient(#e9ecf5 0 1px,#f8f9fc 1px 60px)}
-.hour{height:60px;color:var(--soft);text-align:left}.meeting{position:absolute;overflow:auto;line-height:1.35;text-align:left;font-size:12px;padding:4px;overflow-wrap:anywhere;border-top:3px solid var(--mark);background:color-mix(in srgb,var(--mark) 13%,white);border-radius:5px}
+.hour{height:60px;color:var(--soft);text-align:left}
+.meeting{position:absolute;overflow:hidden;line-height:14px;text-align:left;font-size:11px;padding:1px 4px;border:0;border-top:3px solid var(--mark);background:color-mix(in srgb,var(--mark) 13%,white);border-radius:5px}
+.meeting span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.meeting span:first-child{font-weight:750}.meeting span:not(:first-child){font-weight:500}
 #history select{max-width:100%}.change{padding:12px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
 [hidden]{display:none!important}
 .coverage{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}
@@ -224,9 +227,9 @@ summary{cursor:pointer}#diff dl{font-size:13px}.pager{display:flex;align-items:c
   :root{--edge:12px}
   h1{font-size:25px}h2{font-size:17px}
   .toolbar{padding-top:10px;padding-bottom:10px;position:relative;align-items:start;gap:6px}
-  .source{display:contents}.source label{order:1;min-width:0;flex:1}.right{order:2;gap:6px}
+  .source{display:contents}.source label{order:1;min-width:0;flex:0 0 100%}.right{order:3;gap:6px}
   .source select{max-width:100%;width:100%;min-width:0;font-size:12px;padding:9px 5px}
-  #stamp{order:3;width:100%;margin:0;font-size:11px}
+  #stamp{order:2;flex:1;min-width:0;align-self:center;margin:0;font-size:11px;text-wrap:balance}
   .right button{font-size:12px;padding:9px 8px;gap:4px}.right svg{width:14px;height:14px}
   .title{gap:8px;margin:15px 0}.origin{font-size:11px;gap:5px}.origin .pill{font-size:11px}
   #demoHelp{padding:10px 12px;font-size:12px;margin-bottom:12px}

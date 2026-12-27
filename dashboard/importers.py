@@ -382,8 +382,7 @@ def convert_document(doc, expected_term=None):
     if static:
         warnings.append("静态详情仅代表样本班，不能据此判断其他班的日期、资格或余位。")
     if not observed:
-        observed = date.today().isoformat()
-        warnings.append("缺少快照采集时间，observed 使用本地导入日期，未补写教学班采集时间。")
+        warnings.append("缺少快照采集时间，请按班次核实。导入时间仅反映本机写入。")
     if any(r["status"] == "unknown" for r in rows):
         warnings.append("部分教学班状态未知，不能视为开放。")
     if any(not r["meetings"] or r.get("unknown_time") for r in rows):

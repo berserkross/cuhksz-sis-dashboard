@@ -26,7 +26,8 @@ def prepare(work):
     # The real entry point resolves its database relative to the copied modules.
     (work / "dashboard").mkdir()
     (work / "local").mkdir()
-    for name in ("cli.py", "dashboard/mcp.py", "dashboard/queries.py", "dashboard/planning.py"):
+    for name in ("cli.py", "dashboard/mcp.py", "dashboard/queries.py", "dashboard/planning.py",
+                 "dashboard/provenance.py"):
         with (work / name).open("xb") as target:
             target.write((ROOT / name).read_bytes())
 

@@ -210,6 +210,7 @@ class HttpTests(unittest.TestCase):
     def test_static_allowlist_and_policy(self):
         for route, filename, mime in [
             ("/", "index.html", "text/html"), ("/app.js", "app.js", "text/javascript"),
+            ("/boot.js", "boot.js", "text/javascript"),
             ("/planner.js", "planner.js", "text/javascript"), ("/style.css", "style.css", "text/css"),
         ]:
             expected = (app.ROOT / "web" / filename).read_bytes()
