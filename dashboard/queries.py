@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
+from collections import Counter
 from contextlib import closing
 from itertools import groupby
 from pathlib import Path
@@ -29,6 +30,7 @@ _PAGE = {
     "offset": {"type": "integer", "minimum": 0, "maximum": 1_000_000, "default": 0},
 }
 _SELECT = {"term": _TERM, "snapshot_id": _ID}
+_DIFF_GROUPS = ["after_only", "before_only", "reassigned", "weekly", "repeats", "timing", "details"]
 _SEARCH = {
     "q": _TEXT, "number": _NUMBER, "code": _TEXT, "title": _TEXT, "teacher": _TEXT,
     "subject": {"type": "string", "pattern": "^[A-Za-z]{2,10}$", "maxLength": 10},
@@ -56,7 +58,9 @@ SCHEMAS = {
                               "gap": {"type": "integer", "minimum": 0, "maximum": 1440},
                               "freeDays": {"type": "integer", "minimum": 0, "maximum": 7}},
                              "left", "right", select=True),
-    "diff_snapshots": _schema({"before": _ID, "after": _ID, **_PAGE}, "before", "after"),
+    "diff_snapshots": _schema({"before": _ID, "after": _ID, "q": _TEXT,
+                               "group": {"type": "string", "maxLength": 16, "enum": _DIFF_GROUPS},
+                               **_PAGE}, "before", "after"),
 }
 
 
@@ -68,6 +72,7 @@ def _valid(value, spec):
                 and all(_valid(item, spec["items"]) for item in value)
                 and len(set(value)) == len(value))
     return (type(value) is str and len(value) <= spec["maxLength"]
+            and ("enum" not in spec or value in spec["enum"])
             and not re.search(r"[\x00-\x1f\x7f\ud800-\udfff]", value)
             and ("pattern" not in spec or re.search(spec["pattern"], value)))
 
@@ -227,7 +232,7 @@ def _public(row):
     # Preserve actual zeros. A missing value never implies free seats or time.
     result = {key: value or None for key, value in row.items() if key != "meetings"}
     result["meetings"] = [{k: None if v == "" else v for k, v in m.items()}
-                          for m in row.get("meetings", [])] or None
+                          for m in row["meetings"]] if "meetings" in row else None
     return result
 
 
@@ -387,6 +392,27 @@ def _scope(db, sid):
         return None
 
 
+def _week_pattern(row):
+    """Weekday and clocks only. Repeated slots may have different dates or rooms."""
+    slots = list(_slots(row))
+    known = Counter(slot for slot in slots if None not in slot)
+    incomplete = bool(row.get("unknown_time")) or sum(known.values()) != len(slots)
+    if "meetings" not in row and row["time"]:
+        parts = row["time"].split("|")
+        incomplete |= len(parts) != len(slots) or any(not _OLD_TIME.fullmatch(p.strip()) for p in parts)
+    return known, incomplete
+
+
+def _diff_group(old, new):
+    left, partial_left = _week_pattern(old)
+    right, partial_right = _week_pattern(new)
+    if left == right and partial_left == partial_right:
+        return "details"
+    if partial_left or partial_right or not left or not right:
+        return "timing"
+    return "repeats" if left.keys() == right.keys() else "weekly"
+
+
 def _diff(db, tables, args):
     before, after = args["before"], args["after"]
     left, right = _snapshot(db, before), _snapshot(db, after)
@@ -395,6 +421,10 @@ def _diff(db, tables, args):
         scope = _scope(db, before)
         comparable = scope is not None and scope == _scope(db, after)
 
+    groups = dict.fromkeys(_DIFF_GROUPS, 0)
+    focus = args.get("group")
+    needle = "".join(args.get("q", "").upper().split())
+
     def changes():
         records = db.execute(
             "SELECT number,0 AS side,body FROM section WHERE snapshot_id=? "
@@ -402,25 +432,43 @@ def _diff(db, tables, args):
             "ORDER BY number,side", (before, after)
         )
         for number, group in groupby(records, key=lambda r: r[0]):
-            rows = {side: _public(_decode(number, body)) for _, side, body in group}
+            rows = {side: _decode(number, body) for _, side, body in group}
             if len(rows) == 1 or left["term"] != right["term"]:
                 # Section numbers can be reused in another term.
                 kinds = ("removed", "added") if comparable else ("only_before", "only_after")
                 for side, row in rows.items():
-                    yield {"number": number, "kind": kinds[side], "code": row["code"], "title": row["title"]}
+                    yield {"number": number, "kind": kinds[side], "group": ("before_only", "after_only")[side],
+                           "code": row["code"], "title": row["title"] or None}
                 continue
-            a, b = rows[0], rows[1]
+            a, b = _public(rows[0]), _public(rows[1])
             if a["code"] != b["code"]:
-                yield {"number": number, "kind": "reassigned", "code": b["code"], "fields": ["code"],
+                yield {"number": number, "kind": "reassigned", "group": "reassigned",
+                       "code": b["code"], "fields": ["code"],
                        "before": {"code": a["code"]}, "after": {"code": b["code"]}}
                 continue
             fields = sorted(k for k in a.keys() | b.keys() if k != "seen" and a.get(k) != b.get(k))
             if fields:
                 yield {"number": number, "kind": "changed", "code": b["code"], "fields": fields,
+                       "group": _diff_group(rows[0], rows[1]),
                        "before": {k: a.get(k) for k in fields}, "after": {k: b.get(k) for k in fields}}
 
-    return {"before": before, "after": after, "comparable": comparable,
-            **_page(changes(), "changes", args)}
+    def matches():
+        for change in changes():
+            if needle and change["number"] != needle:
+                codes = [change["code"]]
+                if change["kind"] == "reassigned":
+                    codes.append(change["before"]["code"])
+                if needle.isalpha():
+                    codes = [re.split(r"[0-9]", code, maxsplit=1)[0] for code in codes]
+                if needle not in codes:
+                    continue
+            group = change["group"]
+            groups[group] += 1
+            if not focus or focus == group:
+                yield change
+
+    page = _page(matches(), "changes", args)
+    return {"before": before, "after": after, "comparable": comparable, "groups": groups, **page}
 
 
 def _query(db, name, args):

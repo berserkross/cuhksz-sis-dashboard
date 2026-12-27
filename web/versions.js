@@ -1,4 +1,5 @@
-import { $, api, date, esc, formatName, option, query, qty } from './common.js'
+import { $, api, date, days, esc, formatName, label, option, query, qty } from './common.js'
+import { hhmm, pairingText } from './schedule.js'
 import { quality } from './planner.js'
 
 const coverage = labels => '<div class="coverage">' + labels.map(([n,label])=>
@@ -90,14 +91,48 @@ export function bindImports(load, toast) {
 const fieldNames = {title:'课程名',section:'班次',code:'课号',type:'类型',teachers:'教师',rooms:'教室',
   time:'时间',dates:'日期',units:'学分',status:'状态',capacity:'容量',enrolled:'已选',requirements:'选课要求',
   pairing:'配对',meetings:'结构化时段',unknown_time:'待定时段'}
-const show = value => value == null ? '未知' : typeof value === 'object' ? JSON.stringify(value) : String(value)
+const groupNames = {
+  weekly:'周时段不同', repeats:'时段次数不同', timing:'时段待核', after_only:'仅目标可见',
+  before_only:'仅基准可见', reassigned:'班号已换课', details:'其他字段'
+}
+
+function display(field, value) {
+  if (value == null) return '未知'
+  if (field==='status') return label({status:value})
+  if (field==='unknown_time') return '有待定时段'
+  if (field==='pairing') return pairingText({pairing:value})
+  if (field!=='meetings') return String(value)
+  if (!value.length) return '无结构化时段'
+  return value.map(m=>{
+    const clock = !m.day || m.start==null || m.end==null ? '时间待定' :
+      '周'+days[m.day-1]+' '+hhmm(m.start)+'–'+hhmm(m.end)
+    return [clock, m.from || m.to ? (m.from||'?')+' 至 '+(m.to||'?') : '', m.room].filter(Boolean).join(' · ')
+  }).join('\n')
+}
+
 function changeLabel(change) {
-  const kind = ({added:'新增',removed:'疑似消失',only_after:'仅目标可见',only_before:'仅基准可见',changed:'字段变化',reassigned:'班号已换课'})[change.kind]
-  const rows = (change.fields || []).map(field=>`<dt>${esc(fieldNames[field] || field)}</dt>
-      <dd>${esc(show(change.before[field]))} → ${esc(show(change.after[field]))}</dd>`).join('')
-  const label = `<b>${esc(change.code)} · #${esc(change.number)}</b>　${kind}`
-  return rows ? `<details class="change"><summary>${label} · ${change.fields.length} 项</summary><dl>${rows}</dl></details>` :
-    `<div class="change">${label}</div>`
+  const kind = ({added:'新增',removed:'疑似消失'})[change.kind] || groupNames[change.group]
+  const fields = [...(change.fields || [])]
+  fields.sort((a,b)=>Number(b==='meetings')-Number(a==='meetings'))
+  const rows = fields.map(field=>`<dt>${esc(fieldNames[field] || field)}</dt>
+    <dd><span>${esc(display(field,change.before[field]))}</span><span aria-hidden="true">→</span><span>${esc(display(field,change.after[field]))}</span></dd>`).join('')
+  const title = `<b>${esc(change.code)} · #${esc(change.number)}</b>　${kind}`
+  return rows ? `<details class="change"><summary>${title} · ${change.fields.length} 项</summary><dl>${rows}</dl></details>` :
+    `<div class="change">${title}<small>${esc(change.title)}</small></div>`
+}
+
+export function diffPanel(result, group, needle) {
+  const {groups, total, offset, limit, comparable} = result
+  const all = Object.values(groups).reduce((n,v)=>n+v,0)
+  const buttons = Object.entries({'':all,...groups}).filter(([key,n])=>!key||n||key===group)
+    .map(([key,n])=>`<button type="button" class="border" data-group="${key}" aria-pressed="${key===group}">${groupNames[key]||'全部'} <b>${qty(n)}</b></button>`)
+  return `<p>${needle ? esc(needle)+' · ' : ''}共 ${qty(all)} 个班次有差异。${comparable?'仅比较同一来源和声明范围。':'覆盖范围不同或未核实，单侧记录不代表停开。'}字段补齐也会列出。</p>
+    <div role="group" aria-label="按差异分类" class="diffGroups">${buttons.join('')}</div>
+    <small>每班归入一组。周时段按星期和起止时间去重，重复次数不同可能涉及不同教学日期。展开查看基准 → 目标。</small>
+    ${result.changes.map(changeLabel).join('') || '<p class="empty">当前筛选没有匹配差异。</p>'}
+    ${total>limit ? `<div class="pager"><button class="border" data-offset="${offset}" data-shift="-${limit}" ${offset?'':'disabled'}>上一页</button>
+      ${offset/limit+1} / ${Math.ceil(total/limit)}
+      <button class="border" data-offset="${offset}" data-shift="${limit}" ${offset+limit>=total?'disabled':''}>下一页</button></div>`:''}`
 }
 
 export function showHistory(data, snapshots, sid, load, toast, report, selected) {
@@ -122,6 +157,10 @@ export function showHistory(data, snapshots, sid, load, toast, report, selected)
     ${warnings(meta.warnings)}
     <h2>对比两个版本</h2>
     ${other.length ? `<label>对比基准 <select id="baseline">${other.map(s=>option(s.id,'#'+s.id+' · '+formatName(s)+' · '+date(s.created))).join('')}</select></label> → #${sid}
+      <form id="diffFilters">
+        <input id="diffQuery" type="search" maxlength="128" aria-label="按学科、完整课号或班号筛选差异" placeholder="学科、完整课号或班号">
+        <button class="primary">筛选</button><button class="border" type="button" id="diffReset">重置</button>
+      </form>
       <div id="diff" aria-live="polite"></div>` : '<div class="empty">导入同学期第二份快照后即可比较</div>'}
     <h2>切换记录</h2><div id="events"></div>`
   panel.querySelectorAll('[data-browse]').forEach(b=>b.onclick=()=>load(+b.dataset.browse).catch(report))
@@ -146,19 +185,42 @@ export function showHistory(data, snapshots, sid, load, toast, report, selected)
   if (!other.length) return
   const select = $('baseline'), diff = $('diff')
   select.value = selected || other.find(s=>s.id<sid)?.id || other[0].id
-  let sequence = 0
+  let sequence = 0, group = '', needle = ''
   async function compare(offset=0) {
     const request = ++sequence
+    const args = {before:+select.value,after:sid,offset,limit:25,q:needle}
+    if (group) args.group = group
     diff.textContent = '正在比较…'
-    const result = await query('diff_snapshots',{before:+select.value,after:sid,offset,limit:25})
-    if (request!==sequence || !diff.isConnected) return
-    diff.innerHTML = `<p>${qty(result.total)} 个班次有差异。${result.comparable?'仅比较同一来源和声明范围。':'覆盖范围不同或未核实，单侧记录不代表停开。'}</p>
-      ${result.changes.map(changeLabel).join('')}
-      ${result.total>25 ? `<div class="pager"><button class="border" data-shift="-25" ${offset?'':'disabled'}>上一页</button>
-        ${offset/25+1} / ${Math.ceil(result.total/25)}
-        <button class="border" data-shift="25" ${offset+25>=result.total?'disabled':''}>下一页</button></div>`:''}`
-    diff.querySelectorAll('[data-shift]').forEach(b=>b.onclick=()=>compare(offset+Number(b.dataset.shift)).catch(report))
+    try {
+      const result = await query('diff_snapshots', args)
+      if (request!==sequence || !diff.isConnected) return
+      diff.innerHTML = diffPanel(result,group,needle)
+    } catch (e) {
+      if (request===sequence && diff.isConnected) diff.textContent = e.message+'。请调整条件后重新筛选。'
+    }
   }
-  select.onchange = ()=>compare().catch(report)
-  compare().catch(report)
+  const input = $('diffQuery')
+  $('diffFilters').onsubmit = e=>{
+    e.preventDefault()
+    needle = input.value.trim()
+    compare()
+  }
+  $('diffReset').onclick = ()=>{
+    group = needle = input.value = ''
+    compare()
+  }
+  diff.onclick = e=>{
+    const b = e.target.closest('button')
+    if (!b) return
+    if (b.dataset.shift) {
+      compare(Number(b.dataset.offset)+Number(b.dataset.shift))
+      $('diffFilters').scrollIntoView({block:'start'})
+    } else if (b.hasAttribute('data-group')) {
+      group = b.dataset.group
+      needle = input.value.trim()
+      compare()
+    }
+  }
+  select.onchange = ()=>{ needle=input.value.trim(); compare() }
+  compare()
 }

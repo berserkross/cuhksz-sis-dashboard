@@ -209,12 +209,56 @@ class QueryTests(unittest.TestCase):
             self.assertIn("unknown_time", change["fields"])
             self.assertEqual([change[side]["unknown_time"] for side in ("before", "after")], values)
 
+    def test_diff_filter_counts_precede_group_and_paging(self):
+        data = self.diff(group="details", offset=1)
+        self.assertEqual(data["total"], 1)
+        self.assertFalse(data["changes"])
+        self.assertEqual(data["groups"], dict(after_only=1, before_only=1, reassigned=0,
+                                             weekly=0, repeats=0, timing=0, details=1))
+        for query in ("abc 1001 h", "0001", "abc"):
+            one = self.diff(q=query)
+            self.assertEqual([r["number"] for r in one["changes"]], ["0001"])
+            self.assertEqual(sum(one["groups"].values()), 1)
+        self.assertEqual(self.diff(q="ABC1001")["total"], 0)
+        self.assertEqual(self.diff(q="1")["total"], 0)
+        self.assertEqual(self.diff(q="0001", group="weekly")["total"], 0)
+        cross = self.diff(after=3, q="0001")
+        self.assertEqual([r["group"] for r in cross["changes"]], ["before_only", "after_only"])
+
+    def test_diff_distinguishes_weekly_hours_repeats_and_missing_evidence(self):
+        slot = dict(day=2, start=840, end=930)
+        for values, group in (
+            (dict(meetings=[slot, slot]), "repeats"),
+            (dict(meetings=[dict(slot, day=1)]), "weekly"),
+            (dict(meetings=[dict(slot, start=0, end=30)]), "weekly"),
+            (dict(meetings=[dict(slot, end=920)]), "weekly"),
+            (dict(meetings=[dict(slot, room="S"), dict(slot, room="N")]), "repeats"),
+            (dict(meetings=[dict(slot, room="S")]), "details"),
+            (dict(meetings=[dict(slot, end=920)], unknown_time=True), "timing"),
+            (dict(meetings=[dict(slot, end=700)]), "timing"),
+            (dict(time="星期二 14:00-15:20 | 待定"), "timing"),
+            (dict(meetings=[], time="星期二 14:00-15:30"), "timing"),
+            (dict(time=""), "timing"),
+            (dict(meetings=[slot], unknown_time=True), "timing"),
+        ):
+            with self.subTest(values=values):
+                row = section("0002", "ABC1001H", type="TUT", **values)
+                self.db.execute("UPDATE section SET body=? WHERE snapshot_id=2 AND number='0002'",
+                                (json.dumps(row),))
+                for before, after in ((1, 2), (2, 1)):
+                    result = self.run_query("diff_snapshots", before=before, after=after,
+                                            q="0002", group=group)
+                    self.assertEqual(result["groups"][group], 1)
+                    self.assertEqual(result["changes"][0]["group"], group)
+
     def test_reused_number_has_distinct_identity(self):
         metadata(self.db)
         self.db.execute("""UPDATE section SET body=json_set(body, '$.code','XYZ2000')
                            WHERE snapshot_id=2 AND number='0001'""")
         change = self.diff()["changes"][0]
         self.assertEqual(change["kind"], "reassigned")
+        for code in ("XYZ2000", "ABC 1001H"):
+            self.assertEqual(self.diff(q=code, group="reassigned")["changes"], [change])
         self.assertEqual((change["before"], change["after"]),
                          ({"code": "ABC1001H"}, {"code": "XYZ2000"}))
 
@@ -258,6 +302,8 @@ class QueryTests(unittest.TestCase):
             ("get_section", {"snapshot_id": 1, "number": 1}),
             ("get_section", {"snapshot_id": 1, "number": "1' OR 1=1"}),
             ("diff_snapshots", {"before": 1, "after": 2**63}),
+            ("diff_snapshots", {"before": 1, "after": 2, "group": "status"}),
+            ("diff_snapshots", {"before": 1, "after": 2, "q": 1}),
             ("compare_plans", {"term": "Demo", "left": ["0001"], "right": "A"}),
             ("compare_plans", {"term": "Demo", "left": [], "right": [], "preferences": {}}),
             ("compare_plans", {"term": "Demo", "left": ["1", "1"], "right": []}),

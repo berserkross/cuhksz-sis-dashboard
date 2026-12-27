@@ -191,6 +191,22 @@ summary{cursor:pointer}#diff dl{font-size:13px}.pager{display:flex;align-items:c
 #personal article{margin:0}.personal-module .personal-row{align-items:start;flex-direction:column}
 .personal-module .primary{width:100%}.personal-module p,.personal-controls label{font-size:13px}
 #history{overflow-wrap:anywhere}
+#baseline,#diffFilters input{min-width:0;border:1px solid var(--line);border-radius:9px;padding:8px 12px}
+#diffFilters,.diffGroups{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+#diffFilters{max-width:540px;scroll-margin:18px}#diffFilters input{flex:1 1 180px}
+.diffGroups button{font-size:13px;padding:7px 10px;font-weight:500}
+.diffGroups [aria-pressed=true]{background:var(--wash);color:var(--accent);border-color:var(--accent)}
+.diffGroups b{margin-left:4px;font-variant-numeric:tabular-nums}
+#diff dl{grid-template-columns:78px minmax(0,1fr);padding:14px;background:#f7f8fc;border-radius:10px;margin-bottom:0}
+#diff dd{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:12px}
+#diff dd span:first-child{color:var(--soft)}#diff dd span:last-child{font-weight:600}
+#diff .change[open] summary{color:var(--accent)}
+@media(max-width:700px){
+  #diff dl{grid-template-columns:minmax(0,1fr);gap:2px}
+  #diff dd{grid-template-columns:minmax(0,1fr);gap:0;padding-bottom:9px}
+  #diff dd [aria-hidden]{font-size:0}#diff dd [aria-hidden]:after{content:'↓';font-size:13px}
+  #diffFilters input{flex-basis:100%}
+}
 
 @media(max-width:1330px){
   :root{--rail:197px}.rail{padding:22px 12px}.brand{font-size:16px}

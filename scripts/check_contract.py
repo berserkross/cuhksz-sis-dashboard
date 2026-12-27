@@ -68,10 +68,13 @@ def cases(before, after):
         "detail": ("get_section", dict(term=TERM, number="0001")),
         "compare": ("compare_plans", plans),
         "diff": ("diff_snapshots", dict(before=before, after=after)),
+        "week_diff": ("diff_snapshots", dict(before=before, after=after, q="PAP 1001H", group="weekly")),
+        "repeat_diff": ("diff_snapshots", dict(before=before, after=after, group="repeats", limit=1)),
         "empty": ("search_classes", dict(snapshot_id=before, code="   ")),
     }
     errors = {
         "missing": ("get_section", dict(term=TERM, number="1")),
+        "invalid_group": ("diff_snapshots", dict(before=before, after=after, group="unknown")),
         "invalid_gap": ("compare_plans", dict(plans, gap=1441)),
         "write": ("save", {}),
         "path": ("list_terms", {"path": "forbidden.sqlite3"}),
@@ -101,6 +104,10 @@ def verify(data, before, after):
           and (right["early"], right["freeDays"], right["score"]) == (2, 5, 80)
           and not left["conflicts"] and right["conflicts"], "Wrong plan preferences or conflicts")
     diff = data["diff"]
+    week = data["week_diff"]
+    check(week["total"] == week["groups"]["weekly"] == 1 and sum(week["groups"].values()) == 2
+          and week["changes"][0]["number"] == "0002" and data["repeat_diff"]["total"] == 0,
+          "Wrong weekly grouping or course filter")
     changes = {item["number"]: item for item in diff["changes"]}
     check(diff["comparable"] is True and diff["total"] == 3
           and changes["0001"]["before"]["enrolled"] is None
