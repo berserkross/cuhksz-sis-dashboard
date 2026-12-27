@@ -3,12 +3,14 @@ import { $, esc, api, key, free, label, date, subject, days, option, qty, curren
 import { bindImports, showHistory } from './versions.js'
 import { bindOnline } from './online.js'
 import { bindPersonal } from './personal.js'
+import { overview } from './overview.js'
 import { bindSchedule, schedulePanel, optionsFor, pairingText, timeFilter, minutes } from './schedule.js'
 
 const palette = ['#5545ca','#12816d','#bd632b','#b23d7b','#2673b6','#748124']
 const byId = rows => new Map(rows.map(r => [key(r),r]))
 const slotText = r => parseMeetings(r).length ? esc(r.time).replaceAll(' | ','<br>') : '时间待定'
-let snapshots = [], sid, data, index, page = 1, name = 'A', tab = 'browse', busy = false
+const route=()=>[...document.querySelectorAll('nav button')].find(b=>b.dataset.tab===location.hash.slice(1))?.dataset.tab || 'browse'
+let snapshots = [], sid, data, index, page = 1, name = 'A', tab = route(), busy = false
 let items, selected, stats, timer, loadId = 0
 const perPage = 10
 const plan = () => data.plans[name] || {items:[], revision:0}
@@ -46,8 +48,13 @@ async function load(id) {
   const meta = list.find(s=>s.id===sid)
   $('snapshot').innerHTML = list.map(s=>option(s.id,s.term+' · #'+s.id+' · '+formatName(s)+(s.active?' · 当前':' · 存档'))).join('')
   $('snapshot').value = sid
-  $('stamp').textContent = (meta.synthetic ? '合成示例' : '本地快照')+' · '+meta.subjects.length+' 学科 · 采集 '+date(meta.observed)
-  $('stamp').title = meta.source+'，导入 '+date(meta.created)
+  const scope=({legacy:'旧版索引',file:'文件范围',course:'单课',subject:'局部',term:'学期快照',merged:'增量合并'})[meta.scope] || '范围待核'
+  const source=meta.synthetic?'合成示例':meta.identity==='browser'?'SIS 查询':formatName(meta)
+  $('stamp').textContent = source+' · '+scope+' · '+meta.subjects.length+' 学科 · '+qty(meta.total)+' 班'
+  $('stamp').title = meta.source+'，采集 '+date(meta.observed)
+  $('coverageTag').textContent = meta.synthetic?'合成示例':!meta.active?'历史版本':meta.complete?'当前快照':'局部数据'
+  $('coverageTag').className='pill '+(meta.synthetic||!meta.complete?'waitlist':meta.active?'open':'')
+  $('updated').textContent='采集 '+date(meta.observed)+' · 保存 '+date(meta.created)
   for (const [field, title, get] of [['subject','全部学科',subject],['type','全部类型',r=>r.type]]) {
     $(field).innerHTML = option('',title) + [...new Set(data.rows.map(get))].sort().map(x => option(x,x)).join('')
   }
@@ -277,8 +284,18 @@ function render(resetList=false) {
     const active = button.dataset.tab===tab
     button.classList.toggle('active',active)
     $(button.dataset.tab).hidden = !active
-    if (active) $('heading').textContent = button.textContent
+    if (active) {
+      button.setAttribute('aria-current','page')
+      $('heading').textContent=button.dataset.title
+      $('english').textContent=button.dataset.en
+      document.title=button.dataset.title+' · SIS Dashboard'
+    } else button.removeAttribute('aria-current')
   }
+  document.body.dataset.view=tab
+  document.querySelector('aside').hidden=!['browse','week'].includes(tab)
+  $('demoHelp').hidden=!(current().synthetic && ['overview','browse'].includes(tab))
+  if (route()!==tab) history.pushState(null,'','#'+tab)
+  if (tab==='overview') $('overview').innerHTML=overview(data,current(),snapshots)
   sidebar()
   if (tab==='personal') personal.show()
   else personal.clear()
@@ -294,6 +311,19 @@ document.addEventListener('click', e=>{
   if (b.classList.contains('close')) return b.closest('dialog').close()
   if (!data) return
   if (busy) return
+  if (b.dataset.subject || b.dataset.day || b.hasAttribute('data-openonly') || b.dataset.plan) {
+    if (b.dataset.plan) { name=b.dataset.plan; tab='week' }
+    else {
+      tab='browse'
+      reset()
+      if (b.dataset.subject) $('subject').value=b.dataset.subject
+      if (b.dataset.day) $('weekday').value=b.dataset.day
+      if (b.hasAttribute('data-openonly')) $('open').checked=true
+    }
+    render()
+    scrollTo(0,0)
+    return
+  }
   if (b.dataset.candidate) return candidate(b.dataset.candidate)
   if (b.dataset.pin) return pin(b.dataset.pin)
   if (b.dataset.lookup) {
@@ -346,6 +376,13 @@ document.addEventListener('keydown',e=>{
     $('q').focus()
   }
 })
+window.addEventListener('popstate',()=>{
+  tab=route()
+  document.querySelectorAll('dialog[open]').forEach(d=>d.close())
+  render()
+  scrollTo(0,0)
+})
+$('demoImport').onclick=()=>$('importBtn').click()
 bindImports(load,toast)
 bindOnline(()=>({term:data?.term,code:$('q').value.trim()}),load,toast)
 $('calendar').onclick = ()=>{

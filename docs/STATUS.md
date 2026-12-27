@@ -15,6 +15,7 @@
 | 03:31 | `python -B -m unittest discover -s tests -p test_http.py` 15 项通过，覆盖启动期间文件变更、意外路径和运行中替换文件。下一步接入个人中心 GUI。 |
 | 03:32 | `scripts/check_connector.py` 六组、`scripts/check_gui.py` 重开与窄屏、`test_http.py` 16 项和 `node --test tests/personal.mjs` 10 项通过。下一步接入周表、排课搜索和两方案比较。 |
 | 03:38 | `scripts/check_gui.py` 实测取消与采用、两方案对比、冲突无解、日历、回滚与窄屏重启。全量 174 项 Python、45 项 Node 通过。下一步加六区侧栏、学期概览及维护工具。 |
+| 03:42 | `scripts/check_gui.py` 在 320、390、768、1024、1280 五个视口逐页核查，另在 1440 桌面验收交互。`node --test tests/overview.mjs` 已通过。下一步校验 CLI、MCP 与 HTTP 等价性和仓库内 Skill。 |
 
 ## 历史记录 · Phase 0.5 暂停与恢复
 

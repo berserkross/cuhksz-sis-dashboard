@@ -34,6 +34,7 @@ STATIC = {
     "/synthetic-v3.json": (ROOT / "fixtures/synthetic-v3.json", "application/json"),
     "/planner.js": (ROOT / "web/planner.js", "text/javascript"),
     "/schedule.js": (ROOT / "web/schedule.js", "text/javascript"),
+    "/overview.js": (ROOT / "web/overview.js", "text/javascript"),
     "/style.css": (ROOT / "web/style.css", "text/css"),
     "/template.csv": (TEMPLATE, "text/csv"),
 }

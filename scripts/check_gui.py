@@ -97,6 +97,55 @@ def verify_planner(page, work):
     choose(page, "browse")
 
 
+def overview_check(page, work):
+    from playwright.sync_api import expect
+    expect(page.locator("nav button")).to_have_count(6)
+    expect(page.locator("#stamp")).to_contain_text("合成示例")
+    choose(page, "overview")
+    expect(page.locator(".statCards b")).to_have_text(["4", "6", "2", "1"])
+    expect(page.locator(".statusLegend b")).to_have_text(["3", "1", "1", "1"])
+    expect(page.locator(".daily b")).to_have_text(["2", "1", "1", "1", "1", "0", "0"])
+    page.screenshot(path=work / "overview.png", full_page=True)
+    page.locator('[data-subject="ART"]').click()
+    expect(page.locator("#subject")).to_have_value("ART")
+    expect(page.locator("#results .section")).to_have_count(2)
+    page.go_back()
+    expect(page.locator("#overview")).to_be_visible()
+    page.locator('[data-day="1"]').click()
+    expect(page.locator("#weekday")).to_have_value("1")
+    expect(page.locator("#results .section")).to_have_count(2)
+    choose(page, "overview")
+    page.locator("[data-openonly]").click()
+    expect(page.locator("#open")).to_be_checked()
+    expect(page.locator("#results .section")).to_have_count(3)
+    choose(page, "overview")
+    page.locator('[data-plan="A"]').click()
+    expect(page.locator("#week")).to_be_visible()
+    choose(page, "browse")
+    page.locator("#clear").click()
+    expect(page.locator("#results .section")).to_have_count(6)
+
+
+def layout_check(page, work):
+    from playwright.sync_api import expect
+    for width in (320, 390, 768, 1024, 1280):
+        page.set_viewport_size({"width": width, "height": 860})
+        for tab in ("overview", "catalog", "week", "personal", "history", "browse"):
+            choose(page, tab)
+            expect(page.locator("#" + tab)).to_be_visible()
+            if tab == "catalog":
+                expect(page.locator("#catRows")).not_to_have_attribute("aria-busy", "true")
+            if tab == "week":
+                expect(page.locator("#manualReport .reportTitle")).to_be_visible()
+            if tab == "history":
+                expect(page.locator("#diff")).to_contain_text("差异")
+            assert page.locator("html").evaluate("(el) => el.scrollWidth <= el.clientWidth + 1"), (width, tab)
+            if width == 390 and tab == "overview":
+                page.screenshot(path=work / "mobile-overview.png")
+            if width == 1280 and tab == "browse":
+                page.screenshot(path=work / "laptop.png")
+
+
 def verify_ui(browser, work):
     from playwright.sync_api import expect
 
@@ -111,6 +160,7 @@ def verify_ui(browser, work):
         page.goto(url)
         expect(page.locator("#results article")).to_have_count(4)
         page.screenshot(path=work / "classes.png")
+        overview_check(page, work)
         choose(page, "personal")
         expect(page.locator("#personal-read-load")).to_be_disabled()
         page.locator("#personal-demo summary").click()
@@ -192,6 +242,7 @@ def verify_ui(browser, work):
         expect(page.locator("#manualReport")).to_contain_text("配对未知")
         assert page.locator("html").evaluate("(el) => el.scrollWidth <= el.clientWidth + 1")
         page.screenshot(path=work / "mobile-planning.png", full_page=True)
+        layout_check(page, work)
         page.close()
     assert not faults, faults
     print("PASS: CSV + static + v3, catalog, consent, filters, solving, comparison, ICS, rollback, restart, narrow")
