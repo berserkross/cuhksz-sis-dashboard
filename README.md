@@ -1,25 +1,40 @@
 # CUHKSZ SIS Dashboard
 
-[简体中文](README.zh-CN.md) · [Checkpoint](PROJECT_STATUS.md) · [Resume](docs/STATUS.md) · [Gap matrix](docs/GAP_MATRIX.md)
+[简体中文](README.zh-CN.md) · [Operations](docs/OPERATIONS.md) · [Acceptance matrix](docs/PHASE1.md) · [Checkpoint](PROJECT_STATUS.md) · [Resume](docs/STATUS.md)
 
-The 0.1.0 web interface imports CSV. Static and v3 JSON parsing, a separate planning engine, a JSON CLI and a read-only stdio server have offline tests. Live SIS sync and web integration of these modules are pending.
-
-An unofficial, local-first course browser and planning workspace. No enrollment actions, account storage or background SIS traffic. Only synthetic examples belong in version control. Keep local imports and exports outside tracked paths.
-
-Use Python 3.11+ and Git. Check the staged content with `python -B scripts/audit.py` and include past revisions with `--history`. Review filenames and diffs before pushing.
+**0.2.0** · An unofficial local course browser and planner for CUHK-Shenzhen. Search offline, compare term snapshots, save alternative schedules and optionally check one course in a dedicated Chrome window. SIS access is read-only. The app never enrolls, drops, changes a cart, submits an application or polls SIS in the background.
 
 ## Run locally
 
-Use Python 3.11+. No package installation, login or campus connection is needed.
+Python 3.11+ is enough for offline use. On Windows, double-click [run.cmd](run.cmd) to check the running build and open system Chrome. Alternatively, run this from the repository root.
 
-- On Windows, double-click [run.cmd](run.cmd) to open the dashboard in system Chrome.
-- Or run `python -B app.py` and open [the local dashboard](http://127.0.0.1:8716/).
-- A new database opens with six synthetic sections. Import a UTF-8 CSV matching [the template](fixtures/synthetic.csv) and assign a stable term label.
+```sh
+python -B app.py
+```
 
-Press `/` to search. Click a section for details or use **+** to add it to a local plan. Switch between A, B and C, inspect the weekly view, and export dated meetings as an ICS calendar. Compare two imports from the same term to review changes. Seats and status are historical. Confirm enrollment conditions and schedule exceptions independently.
+Open [the local dashboard](http://127.0.0.1:8716/). Keep the terminal open and use Ctrl+C to stop the server. Restart and reload the tab after a code update.
 
-## Maintenance
+1. **Try the demo.** A new database opens with six synthetic sections. Under **导入数据**, preview and import the [static JSON](fixtures/synthetic-static.json) followed by [v3 JSON](fixtures/synthetic-v3.json). In **同步历史**, select **周时段不同** to inspect the weekday change. For [UTF-8 CSV](fixtures/synthetic.csv), supply a stable term label.
+2. **Build a schedule.** Press `/` to search. An exact course code or class number shows the whole course. Filter by instructor and meeting time. Add candidates, lock sections and generate combinations. Inspect conflicts and uncertain pairings, compare plans A/B/C, copy class numbers or export dated meetings as ICS.
+3. **Manage versions.** The header selects a view. Switch the active version in **同步历史**. Plans are shared across versions of a term. A merge retains observations outside the refreshed range. Seat counts reflect the observation time. Check eligibility and pairing requirements with the university.
+4. **Browse the catalog.** Import [catalog JSON](fixtures/synthetic-catalog.json) independently of term offerings. Course descriptions, revisions and observed terms are stored separately.
 
-The server binds to loopback only. Data and backups live in plaintext under `local/`. Do not expose the port or upload the database. Run `python -B scripts/maintenance.py check` for integrity checks and `python -B scripts/maintenance.py backup` for a verified backup.
+## Optional live checks
 
-See [operations and recovery](docs/OPERATIONS.md), [offline CI](.github/workflows/check.yml), [changelog](CHANGELOG.md) and [rights notice](LICENSE). This is an independent project with no university affiliation.
+Use system Chrome and the Python driver. On Windows with uv, [setup-online.cmd](setup-online.cmd) prepares the optional runtime. Choose **SIS 查询** to open the dedicated window. Complete SSO and MFA yourself on the university site. Review the preview before saving to the local database. Disconnect when finished.
+
+Class Search and Browse Catalog were checked against live pages. Multiple outlines and download rights remain unverified. Personal Center requires separate one-time consent for each module. Course Load Change results did not pass the live format check. Other summary readers have synthetic coverage only. The UI includes a labeled offline demonstration. See [validation boundaries](docs/PHASE1.md).
+
+## Local data and maintenance
+
+The server listens on loopback only. The database and backups under `local/` are plaintext. Keep the port private, protect exports and back up before upgrading.
+
+```sh
+python -B scripts/maintenance.py check
+python -B scripts/maintenance.py backup
+python -B cli.py --schema
+```
+
+[JSON CLI, stdio MCP and the repository Skill](docs/TOOLS.md) share five read-only queries. No client configuration is changed. Only project files, documentation and synthetic examples belong in version control. Review staged filenames and diffs, then run `python -B scripts/audit.py --history` before publication.
+
+[Reuse decisions](docs/REUSE.md) · [Offline checks](.github/workflows/check.yml) · [Changelog](CHANGELOG.md) · [Rights notice](LICENSE)

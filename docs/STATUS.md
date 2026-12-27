@@ -1,6 +1,15 @@
 # Phase 1 · 当前状态与恢复
 
-**2026-12-28 · main · 已从 `7532322` 恢复。** 先检查 `git status -sb` 和 `git log -5 --oneline`。下表按里程碑记录，最近提交及其远端结果以 Git 与 [Actions](https://github.com/berserkross/cuhksz-sis-dashboard/actions) 为准。所有线上操作仅限本人已登录 Chrome 的可见只读查询，同一会话串行。
+**0.2.0 · 2026-12-28 · main · 功能提交 `1fea49f`**。从 `7532322` 恢复后已完成下表增量，原暂停点仅作历史依据。见 [36 项当前矩阵](PHASE1.md)、[运行维护](OPERATIONS.md)与[发布日志](../CHANGELOG.md)。最近提交用 `git status -sb`、`git log -5 --oneline` 以及 [Actions](https://github.com/berserkross/cuhksz-sis-dashboard/actions) 核对。
+
+### 接手顺序
+
+1. 确认仓库、分支和已有修改。运行 `python -B scripts/maintenance.py check` 核对已有库，修改或升级前先 `backup`。新机器没有现成库时直接启动进入合成演示。
+2. Windows 用 `run.cmd` 打开，或运行 `python -B app.py`。旧服务与当前构建不同须先重启。离线回归使用隔离目录，命令见[开发与发布](OPERATIONS.md#开发与发布)。
+3. 下一个需要实机证据的项目是课业负荷列表的格式分类。上次未能确认真实摘要，不代表无记录。原按次授权已结束。只有本人另行授权该模块并在专用 Chrome 打开结果页后才进行新验证。遇到异常停止当次读取，不重试认证，不记录原始值。同一窗口始终串行。
+4. 无会话时可继续离线导入、对照、排课及模拟回归。未接入常驻同步、系统自启或外部代理客户端。
+
+### 本次执行记录
 
 | 本地时间 UTC+8 | 验证结果与下一步 |
 |---|---|
@@ -23,6 +32,7 @@
 | 04:01 | `scripts/check_gui.py` 在系统 Chrome 验证六区、合成按需合并与 2,001 门 3,000 班的压力用例。切换筛选可中断长列表，恢复后同一课程完整显示 1,000 班。`922494c` 已推送。下一步核对远端 Linux 与 Windows 两组检查。 |
 | 04:07 | `08d2e34` Linux 通过，首次 Windows 重启检查未过，日志不足以确认根因。新版 `scripts/check_gui.py` 本机通过多次冷启动、故意阻断模块后恢复、按需合并无脚本异常、时段可见性和大课表。独立 SDK 与时间语义测试通过。下一步复核远端两组结果。 |
 | 04:15 | `scripts/check_gui.py` 实测差异分类、跨页返回、重置和版本切换，`scripts/check_contract.py` 加 `--sdk` 完成 14 组跨入口、5 个示例和 5 个独立客户端调用。188 项 Python、61 项 Node、Skill 验证通过。下一步复核恢复文件、当前版本说明与验收边界。 |
+| 04:20 | `1fea49f` 的 [两组 CI](https://github.com/berserkross/cuhksz-sis-dashboard/actions/runs/52165534373) 通过。已运行 `maintenance.py check`、`backup`、`verify`、`check_recovery.py` 以及本机只读浏览器复核，原方案和库字节未改。36 项矩阵与原编号一致，本地文档链接通过检查。日后按上方接手顺序复验。 |
 
 ## 历史记录 · Phase 0.5 暂停与恢复
 

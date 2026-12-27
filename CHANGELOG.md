@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.0 · 2026-12-28
+
+- Added a six-view dashboard with term coverage, instructor and time filters, an independent course catalog and responsive navigation.
+- Added static and v3 JSON alongside CSV, staged previews, conservative merges, reversible activation and a transactional v1 to v2 database upgrade. Snapshot differences distinguish weekly hours, repeat counts and incomplete timing evidence.
+- Added explicit single-course reads in a dedicated Chrome window. The user handles authentication. No scheduled SIS traffic, enrollment actions or outline downloads.
+- Added one-time consent, local synthetic examples and guarded in-memory application summaries. Real application summaries remain unverified. See the [acceptance matrix](docs/PHASE1.md).
+- Added candidates, locks, preferences, bounded search, schedule comparison and calendar checks. Unverified tutorial associations stay unresolved.
+- Shared five read-only queries between the HTTP endpoint, JSON CLI, stdio MCP and repository Skill. Added isolated browser tests, interruption drills and verified recovery.
+
+Back up local data before upgrading. Start the new service and reload open pages. See [operations](docs/OPERATIONS.md).
+
 ## 0.1.0 · 2026-12-27
 
 - Added local CSV import, versioned SQLite snapshots, change comparisons and data coverage indicators.
