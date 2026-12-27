@@ -86,3 +86,19 @@ summary{cursor:pointer}#diff dl{font-size:13px}.pager{display:flex;align-items:c
 .catVersion p{white-space:pre-line}.catPager{display:flex;gap:16px;align-items:center;justify-content:center;margin:18px auto}
 #catOutput:empty{display:none}
 @media(max-width:800px){#catRows{grid-template-columns:minmax(0,1fr)}}
+#personal { min-width:0 }
+.personal-row { flex-wrap:wrap }
+.personal-row small { font-weight:500 }
+.personal-row p, .personal-state { color:var(--soft) }
+.personal-steps { padding-left:22px; margin:16px 0 20px }
+.personal-steps li + li { margin-top:6px }
+.personal-steps li::marker { color:var(--accent); font-weight:700 }
+.personal-demo { border-top:1px solid var(--line); margin-top:14px; padding-top:14px }
+.personal-demo summary { color:var(--accent); font-weight:600 }
+.personal-controls { border-top:1px solid var(--line); margin-top:15px; padding-top:14px; gap:12px }
+.personal-controls input { accent-color:var(--accent); height:16px; width:16px; vertical-align:middle }
+.personal-state { margin-top:12px; font-size:13px; line-height:1.8 }
+.personal-state + .versions { margin-top:10px }
+.personal-module time { font-variant-numeric:tabular-nums }
+@media(max-width:1120px){nav{gap:12px}.bar{gap:18px}.right{gap:6px}}
+@media(max-width:640px){nav{overflow:auto;gap:14px}nav button{white-space:nowrap;flex-shrink:0}.personal-controls .primary{width:100%}}

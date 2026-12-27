@@ -13,6 +13,7 @@
 | 03:25 | `python -B -m unittest discover -s tests -p test_plan_service.py` 6 项、`test_http.py` 14 项、`python -B scripts/maintenance.py check` 通过。下一步验证目录导航并接入个人中心和排课界面。 |
 | 03:29 | `python -B scripts/check_connector.py` 五组断网 Chrome 回归、目录与入口防护单测已通过。实机申请只核对获准模块，初始空行不作无记录，摘要格式校验未通过。下一步接入个人模块的授权、演示和安全停止。 |
 | 03:31 | `python -B -m unittest discover -s tests -p test_http.py` 15 项通过，覆盖启动期间文件变更、意外路径和运行中替换文件。下一步接入个人中心 GUI。 |
+| 03:32 | `scripts/check_connector.py` 六组、`scripts/check_gui.py` 重开与窄屏、`test_http.py` 16 项和 `node --test tests/personal.mjs` 10 项通过。下一步接入周表、排课搜索和两方案比较。 |
 
 ## 历史记录 · Phase 0.5 暂停与恢复
 

@@ -7,6 +7,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from dashboard.applications import ApplicationError, authorised, read_applications
 from dashboard.class_search import ClassSearchError, search_classes
 from dashboard.catalog import CatalogError, read_catalog
 from dashboard.online import result
@@ -30,6 +31,8 @@ class Window:
 
     def handle(self, request):
         action = request.get("action")
+        if action == "applications" and not authorised(request):
+            return result("permission")
         live = self.browser is not None and self.browser.is_connected()
         pages = [p for p in self.context.pages if not p.is_closed()] if live else []
         if pages:
@@ -64,6 +67,11 @@ class Window:
             if action == "open":
                 page.bring_to_front()
             return result("ready")
+        if action == "applications":
+            summary = read_applications(page, request["module"])
+            if not allowed(page):
+                return result("login")
+            return {"state": "success", "summary": summary}
         if action == "catalog":
             entries = read_catalog(page, request["code"])
             if not allowed(page):
@@ -91,7 +99,7 @@ def main():
                 try:
                     message = json.loads(raw)
                     reply = window.handle(message)
-                except (ClassSearchError, CatalogError) as exc:
+                except (ClassSearchError, CatalogError, ApplicationError) as exc:
                     reply = result(exc.code)
                 except Exception as exc:
                     reply = result("timeout" if type(exc).__name__ == "TimeoutError" else "schema")

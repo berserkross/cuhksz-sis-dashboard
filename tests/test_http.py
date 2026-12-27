@@ -106,6 +106,30 @@ class HttpTests(unittest.TestCase):
                     dict(payload, file="!"), dict(payload, file={}), dict(action="submit")]:
             self.post(path, bad, 400)
 
+    def test_personal_summary_never_reaches_plans_or_history(self):
+        gate = self.server.online
+        task = dict(action="applications", module="load", consent=True)
+        rows = [dict(status="待审批", date="2052-02-29", masked="••••13")]
+        summary = dict(module="load", rows=rows)
+        before = self.store.connection.total_changes
+        with patch.object(gate.bridge, "call") as call:
+            self.get("/api/sis", 404)
+            for bad in [dict(task, consent=False), dict(task, module="all"), dict(task, upload="x")]:
+                self.post("/api/sis", bad, 400)
+            call.assert_not_called()
+            call.return_value = dict(state="success", summary=summary, debug="EXCLUDED")
+            result = self.post("/api/sis", task)
+            self.assertEqual(result["summary"], summary)
+            self.assertNotIn("EXCLUDED", json.dumps(result))
+            call.assert_called_once_with(task)
+            call.return_value = dict(state="success", summary=dict(summary, note="EXCLUDED"))
+            failure = self.post("/api/sis", task)
+            self.assertEqual(failure["state"], "schema")
+            self.assertNotIn("summary", failure)
+        self.assertEqual(self.store.connection.total_changes, before)
+        self.assertEqual(self.get("/api/history"), [])
+        self.assertIsNone(gate.pending)
+
     def test_local_planning_contract_and_revision_guard(self):
         from test_plan_service import FILE, OPTIONS, LEC, TUT
         sid = self.store.ingest("0190", FILE)

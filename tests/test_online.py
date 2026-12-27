@@ -113,6 +113,46 @@ class GatewayTests(unittest.TestCase):
             self.browser.call.return_value = dict(state="permission")
             self.assertEqual(self.gate.request(task)["state"], "permission")
 
+    def test_consent_module_and_operation_are_all_required(self):
+        task = dict(action="applications", module="load", consent=True)
+        for bad in [dict(action="applications", module="load"), dict(task, consent=1),
+                    dict(task, module=[]), dict(task, module="all"), dict(task, consent=False),
+                    dict(task, content=True), dict(task, selector=".untrusted")]:
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                self.gate.request(bad)
+            self.assertEqual(Window(None).handle(bad)["state"], "permission")
+        self.assertFalse(self.browser.tasks)
+        with self.gate.guard:
+            self.assertEqual(self.gate.request(task)["state"], "busy")
+        self.assertFalse(self.browser.tasks)
+
+    def test_transient_summary_is_revalidated_and_never_saved(self):
+        self.gate.request(READ)
+        self.assertIsNotNone(self.gate.pending)
+        for module in ("load", "late_drop", "approval"):
+            task = dict(action="applications", module=module, consent=True)
+            row = dict(status="待审批", masked="••••18", date="2058-01-29")
+            summary = dict(module=module, rows=[row])
+            with patch.object(self.browser, "call") as call:
+                call.return_value = dict(state="success", summary=summary, raw="EXCLUDED")
+                reply = self.gate.request(task)
+                call.assert_called_once_with(task)
+                self.assertEqual(reply["summary"], summary)
+                self.assertNotIn("EXCLUDED", json.dumps(reply))
+                self.assertNotIn("receipt", reply)
+                self.assertIsNone(self.gate.pending)
+                for bad in (dict(summary, rows=[dict(row, masked="EXCLUDED")]),
+                            dict(summary, rows=[dict(row, name="EXCLUDED")]),
+                            dict(summary, module="other"), None):
+                    call.return_value = dict(state="success", summary=bad)
+                    self.assertIn(self.gate.request(task)["state"], ("mismatch", "schema"))
+                for state in ("login", "permission", "empty", "partial", "schema"):
+                    call.return_value = dict(state=state, summary=summary)
+                    rejected = self.gate.request(task)
+                    self.assertEqual(rejected["state"], state)
+                    self.assertNotIn("summary", rejected)
+        self.assertFalse(self.store.list())
+
     def test_one_request_at_a_time(self):
         with self.gate.guard:
             self.assertEqual(self.gate.request(READ)["state"], "busy")

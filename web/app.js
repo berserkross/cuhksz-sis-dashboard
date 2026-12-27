@@ -2,6 +2,7 @@ import { analyse, parseMeetings, toICS, placeMeetings } from './planner.js'
 import { $, esc, api, key, free, label, date, subject, days, option, qty, currentId, findCourses, formatName } from './common.js'
 import { bindImports, showHistory } from './versions.js'
 import { bindOnline } from './online.js'
+import { bindPersonal } from './personal.js'
 
 const palette = ['#5545ca','#12816d','#bd632b','#b23d7b','#2673b6','#748124']
 const byId = rows => new Map(rows.map(r => [key(r),r]))
@@ -193,6 +194,7 @@ function weekly() {
 }
 
 const current = () => snapshots.find(s=>s.id===sid)
+const personal = bindPersonal(toast)
 let catalog
 async function openCatalog() {
   try {
@@ -227,6 +229,8 @@ function render() {
     if (active) $('heading').textContent = button.textContent
   }
   sidebar()
+  if (tab==='personal') personal.show()
+  else personal.clear()
   if (tab==='browse') browse()
   if (tab==='catalog') openCatalog()
   if (tab==='week') weekly()

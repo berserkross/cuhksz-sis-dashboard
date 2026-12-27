@@ -260,6 +260,66 @@ def verify_portal(browser):
         context.close()
 
 
+def application_grid():
+    labels = ["分类", "占位", "申请单号", "备注", "说明", "类型", "占位", "审批状态", "已提交日期 时间"]
+    heads = "".join(f'<th scope="col"><a>{label}</a></th>' for label in labels)
+    cells = ["<td>EXCLUDED</td>"] * len(labels)
+    for col, field, value in [(2, "CUSZ_APPL_ID", "000042"), (7, "CHN_APPR_STATUS", "Pending"),
+                              (8, "PTSUBMITDTTM", "2096/2/29 7:31:02 PM")]:
+        key = f"CUSZ_CRSL_SMTLS_{field}$0"
+        cells[col] = f'<td><div id="win0div{key}"><span id="{key}">{value}</span></div></td>'
+    return f"""
+        <span class="PATRANSACTIONTITLE">课业负荷变动申请</span>
+        <a id="CUSZ_CRLOAD_DVW_SEARCH_BTN" onclick="document.body.textContent='forbidden'">搜索</a>
+        <table id="DERIVED_SSTSNAV$scroll$0"><tr><td><span class="PSGRIDCOUNTER">1/1</span>
+        <table class="PSLEVEL1GRID"><tr>{heads}</tr>
+        <tr id="trDERIVED_SSTSNAV$0_row1">{''.join(cells)}</tr></table></td></tr></table>
+    """
+
+
+def verify_applications(browser):
+    from dashboard.applications import ApplicationError, read_applications
+    win = Window(None)
+    win.browser = browser
+    win.context = browser.new_context(offline=True, service_workers="block", accept_downloads=False)
+    try:
+        html = application_grid()
+        page, target = synthetic_frame(win.context, html)
+        task = dict(action="applications", module="load", consent=True)
+        assert win.handle(dict(task, consent=False))["state"] == "permission"
+        row = dict(status="待审批", masked="••••42", date="2096-02-29 19:31:02")
+        assert win.handle(task) == dict(state="success", summary=dict(module="load", rows=[row]))
+        assert target.get_by_text("搜索").is_visible()
+        target.set_content(html.replace("申请单号", "其他编号"))
+        assert "masked" not in read_applications(page, "load")["rows"][0]
+        for source, replacement, reason in [
+            ("1/1", "1/8", "partial"), ("Pending", "", "partial"),
+            ("已提交日期 时间", "其他时间", "schema"), ("2096/2/29", "2097/2/29", "schema"),
+            ("课业负荷变动申请", "其他模块", "mismatch"), ("row1", "row2", "partial"),
+            ("Pending", "<a>Pending</a>", "schema"),
+            ("申请单号", "申请单号</a><input><a>", None),
+            ("PSGRIDCOUNTER", "other", "partial"),
+        ]:
+            target.set_content(html.replace(source, replacement))
+            try:
+                answer = read_applications(page, "load")
+            except ApplicationError as exc:
+                assert reason == exc.code, (source, reason, exc.code)
+            else:
+                assert reason is None and "masked" not in answer["rows"][0]
+        target.set_content("""<h1>我的申请</h1><table id="CUSZ_CRSL_SMTLS$scroll$0">
+            <tbody><tr><td colspan="3">无记录</td></tr></tbody></table>""")
+        try:
+            read_applications(page, "load")
+        except ApplicationError as exc:
+            assert exc.code == "empty", exc.code
+        else:
+            raise AssertionError("Explicit empty notice was missed")
+        print("PASS: per-module consent, in-page masking, dates, blank rows, pager and explicit empty")
+    finally:
+        win.context.close()
+
+
 def verify_classes(browser):
     context = browser.new_context(offline=True, service_workers="block", accept_downloads=False)
     try:
@@ -299,5 +359,6 @@ if __name__ == "__main__":
             verify_portal(chrome)
             verify_catalog(chrome)
             verify_catalog_navigation(chrome)
+            verify_applications(chrome)
         finally:
             chrome.close()

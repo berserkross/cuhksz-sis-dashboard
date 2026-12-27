@@ -12,6 +12,7 @@ import sys
 import threading
 import time
 
+from .applications import ApplicationError, authorised, validate_summary
 from .catalog import parse_catalog, save_catalog
 from .versions import prepare, pack
 
@@ -179,6 +180,18 @@ class Online:
         if action == "apply":
             _exact(data, "receipt")
             return self._apply(data["receipt"])
+        if action == "applications":
+            if not authorised(data):
+                raise ValueError("请单独同意读取指定的申请模块")
+            self.pending = None
+            module = data["module"]
+            reply = self.bridge.call(dict(action=action, module=module, consent=True))
+            if reply["state"] != "success":
+                return result(reply["state"])
+            try:
+                return result("success", summary=validate_summary(reply.get("summary"), module))
+            except ApplicationError as exc:
+                return result(exc.code)
         if action == "catalog":
             _exact(data, "code")
             code = _course(data["code"])

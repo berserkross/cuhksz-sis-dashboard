@@ -28,6 +28,7 @@ STATIC = {
     "/versions.js": (ROOT / "web/versions.js", "text/javascript"),
     "/online.js": (ROOT / "web/online.js", "text/javascript"),
     "/catalog.js": (ROOT / "web/catalog.js", "text/javascript"),
+    "/personal.js": (ROOT / "web/personal.js", "text/javascript"),
     "/synthetic-catalog.json": (ROOT / "fixtures/synthetic-catalog.json", "application/json"),
     "/synthetic-static.json": (ROOT / "fixtures/synthetic-static.json", "application/json"),
     "/synthetic-v3.json": (ROOT / "fixtures/synthetic-v3.json", "application/json"),
