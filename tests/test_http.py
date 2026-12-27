@@ -106,6 +106,25 @@ class HttpTests(unittest.TestCase):
                     dict(payload, file="!"), dict(payload, file={}), dict(action="submit")]:
             self.post(path, bad, 400)
 
+    def test_local_planning_contract_and_revision_guard(self):
+        from test_plan_service import FILE, OPTIONS, LEC, TUT
+        sid = self.store.ingest("0190", FILE)
+        query = dict(id=sid, action="solve", items=[LEC], options=OPTIONS)
+        result = self.post("/api/planning", query)
+        self.assertEqual(result["plans"][0]["items"], [LEC, TUT])
+        self.assertEqual(self.store.read(sid)["plans"], {})
+        report = self.post("/api/planning", dict(query, action="analyse"))
+        self.assertEqual(report["status"], "partial")
+        for bad in (dict(query, extra=True), dict(query, action="enroll"),
+                    dict(query, options=None), dict(query, id=True)):
+            self.post("/api/planning", bad, 400)
+        save = dict(id=sid, name="C", revision=0, items=[LEC], options=OPTIONS)
+        self.post("/api/plan", save)
+        self.post("/api/plan", save, 409)
+        self.post("/api/plan", dict(save, revision=1, items=[]), 400)
+        current = self.get(f"/api/snapshot?id={sid}")["plans"]["C"]
+        self.assertEqual(current, dict(items=[LEC], revision=1, options=OPTIONS))
+
     def test_snapshot_and_plan_round_trip(self):
         self.assertEqual(self.get("/api/snapshots"), [])
         payload = {"term": "演示", "csv": app.TEMPLATE.read_bytes().decode()}

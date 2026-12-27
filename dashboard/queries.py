@@ -49,7 +49,11 @@ SCHEMAS = {
     "list_terms": _schema({"term": _TERM, **_PAGE}),
     "search_classes": _schema({**_SEARCH, **_PAGE}, select=True),
     "get_section": _schema({"number": _NUMBER, **_PAGE}, "number", select=True),
-    "compare_plans": _schema({"left": _PLAN, "right": _PLAN}, "left", "right", select=True),
+    "compare_plans": _schema({"left": _PLAN, "right": _PLAN,
+                              "early": {"type": "integer", "minimum": 0, "maximum": 1439},
+                              "gap": {"type": "integer", "minimum": 0, "maximum": 1440},
+                              "freeDays": {"type": "integer", "minimum": 0, "maximum": 7}},
+                             "left", "right", select=True),
     "diff_snapshots": _schema({"before": _ID, "after": _ID, **_PAGE}, "before", "after"),
 }
 
@@ -306,7 +310,8 @@ def _compare_plans(db, sid, args):
             "status", "score", "freeDays", "early", "commutes")
     result = {}
     for side in ("left", "right"):
-        analysis = analyse([selected[n] for n in args[side]])
+        prefs = {k: args[k] for k in ("gap", "early", "freeDays") if k in args}
+        analysis = analyse([selected[n] for n in args[side]], prefs)
         result[side] = {key: analysis[key] for key in keys if key in analysis}
         result[side]["conflicts"] = [
             {key: item[key] for key in ("a", "b", "reason")} for item in analysis["conflicts"]

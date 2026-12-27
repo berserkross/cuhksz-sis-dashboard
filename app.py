@@ -9,7 +9,7 @@ import sqlite3
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from dashboard import catalog_service, queries
+from dashboard import catalog_service, plan_service, queries
 from scripts.launch import build_id
 from dashboard.online import Online
 from dashboard.importers import _object
@@ -37,7 +37,7 @@ STATIC = {
 }
 UPLOAD_LIMIT = 16 * 1024 * 1024 + 2048
 BODY_LIMITS = {"/api/plan": 64 * 1024, "/api/import": UPLOAD_LIMIT, "/api/sis": 4096,
-               "/api/catalog": UPLOAD_LIMIT,
+               "/api/catalog": UPLOAD_LIMIT, "/api/planning": 64 * 1024,
                "/api/preview": UPLOAD_LIMIT, "/api/activate": 1024, "/api/query": 64 * 1024}
 CSP = (
     "default-src 'none'; img-src data:; script-src 'self'; style-src 'self' 'unsafe-inline'; "
@@ -204,6 +204,12 @@ class Handler(BaseHTTPRequestHandler):
         if not isinstance(body, dict):
             return self.fail(400, "需要 JSON 对象")
         store = self.server.store
+        if self.path == "/api/planning":
+            if body.keys() != {"id", "action", "items", "options"}:
+                raise ValueError("请提供快照、操作、课程及排课设置")
+            with store.db() as db:
+                return self.respond(plan_service.run(db, snapshot_id(body["id"]), body["action"],
+                                                     body["items"], body["options"]))
         if self.path == "/api/catalog":
             return self.respond(catalog_service.request(store, body))
         if self.path == "/api/sis":
@@ -246,11 +252,14 @@ class Handler(BaseHTTPRequestHandler):
             if len(raw_csv) > LIMIT:
                 return self.fail(413, "文件过大")
             return self.respond({"id": self.server.store.ingest(body["term"], raw_csv)})
-        if body.keys() != {"id", "name", "revision", "items"}:
+        fields = {"id", "name", "revision", "items"}
+        if (body.keys() not in (fields, fields | {"options"})
+                or "options" in body and not isinstance(body["options"], dict)):
             return self.fail(400, "方案字段无效")
         try:
             revision = self.server.store.save(
-                snapshot_id(body["id"]), body["name"], body["revision"], body["items"]
+                snapshot_id(body["id"]), body["name"], body["revision"], body["items"],
+                options=body.get("options")
             )
         except RuntimeError:
             return self.fail(409, "其他窗口已修改方案，请刷新")

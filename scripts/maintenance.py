@@ -4,11 +4,18 @@ import hashlib
 import json
 import re
 import sqlite3
+import sys
 from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 
-LOCAL = Path(__file__).resolve().parents[1] / "local"
+ROOT = Path(__file__).resolve().parents[1]
+if __name__ == "__main__":
+    sys.path.insert(0, str(ROOT))
+
+from dashboard.plan_service import validate as validate_options
+
+LOCAL = ROOT / "local"
 ACTIVE = LOCAL / "dashboard.sqlite3"
 
 
@@ -75,12 +82,23 @@ def check(db):
                     or hashlib.sha256(raw.encode()).hexdigest() != fingerprint):
                 raise ValueError("Invalid catalog entry")
     plans = 0
+    saved = {}
+    courses_by_term = {(term, key.split("/")[0]) for term, key in known}
     for term, name, rev, body in db.execute("SELECT term,name,revision,body FROM plan"):
         items = json.loads(body)
         if (name not in ("A", "B", "C") or rev < 1 or not isinstance(items, list)
                 or len(set(items)) != len(items) or any((term, k) not in known for k in items)):
             raise ValueError("Invalid saved plan")
+        saved[term, name] = items
         plans += 1
+    if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='plan_options'").fetchone():
+        for term, name, raw in db.execute("SELECT term,name,body FROM plan_options"):
+            if (term, name) not in saved:
+                raise ValueError("Orphaned plan settings")
+            options = json.loads(raw)
+            validate_options(options, saved[term, name])
+            if any((term, code) not in courses_by_term for code in options["candidates"]):
+                raise ValueError("Unknown candidate in saved plan")
     return count, sections, plans
 
 

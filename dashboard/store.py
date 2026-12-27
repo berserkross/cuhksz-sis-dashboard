@@ -3,7 +3,7 @@ import json
 import sqlite3
 from contextlib import contextmanager
 
-from . import versions
+from . import plan_service, versions
 from .catalog import ensure_catalog
 from .versions import FIELDS, LIMIT, parse_csv, prepare
 
@@ -14,6 +14,7 @@ class Store:
         with self.db() as db:
             versions.migrate(db)
             ensure_catalog(db)
+            plan_service.ensure(db)
 
     @contextmanager
     def db(self):
@@ -61,9 +62,11 @@ class Store:
             rows = versions.read_rows(db, sid)
             plans = {n: dict(revision=v, items=json.loads(data)) for n, v, data in db.execute(
                 "SELECT name,revision,body FROM plan WHERE term=?", (term,))}
+            for n, options in db.execute("SELECT name,body FROM plan_options WHERE term=?", (term,)):
+                plans[n]["options"] = json.loads(options)
             return dict(term=term, rows=rows, plans=plans)
 
-    def save(self, sid, name, revision, items):
+    def save(self, sid, name, revision, items, *, options=None):
         if (name not in ("A", "B", "C") or type(revision) is not int or not isinstance(items, list)
                 or len(items) > 150 or not all(isinstance(n, str) for n in items)
                 or len(items) != len(set(items))):
@@ -83,6 +86,10 @@ class Store:
                 allowed.add(json.loads(body)["code"] + "/" + n)
             if set(items) - allowed:
                 raise ValueError("方案含未知班号")
-            db.execute("INSERT OR REPLACE INTO plan VALUES(?,?,?,?)",
+            prior = db.execute("SELECT body FROM plan_options WHERE term=? AND name=?", (term, name)).fetchone()
+            db.execute("""INSERT INTO plan VALUES(?,?,?,?) ON CONFLICT(term,name)
+                          DO UPDATE SET revision=excluded.revision,body=excluded.body""",
                        (term, name, revision + 1, json.dumps(items)))
+            available = {c for c, in db.execute("SELECT code FROM offering WHERE snapshot_id=?", (sid,))}
+            plan_service.update(db, term, name, items, options, prior, available)
             return revision + 1
