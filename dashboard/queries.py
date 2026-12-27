@@ -9,6 +9,7 @@ import json
 import re
 import sqlite3
 from contextlib import closing
+from datetime import datetime
 from itertools import groupby
 from pathlib import Path
 
@@ -110,6 +111,36 @@ def _active(db, tables, term):
     return row[0]
 
 
+def _coverage(db, sid):
+    # Uploaded source labels, filter values and user-supplied names stay local.
+    meta = db.execute("SELECT format,scope,complete,identity,observed,subjects "
+                      "FROM snapshot_meta WHERE snapshot_id=?", (sid,)).fetchone()
+    if not meta:
+        return None
+
+    def known(key, choices):
+        return meta[key] if meta[key] in choices else None
+
+    stamp = meta["observed"]
+    try:
+        if not isinstance(stamp, str) or not re.fullmatch(r"\d{4}-\d\d-\d\d[0-9T :.+Z-]{0,32}", stamp):
+            raise ValueError
+        datetime.fromisoformat(stamp)
+    except ValueError:
+        stamp = None
+    count = None
+    try:
+        subjects = json.loads(meta["subjects"])
+        if isinstance(subjects, list) and all(isinstance(s, str) and s.strip() for s in subjects):
+            count = len(set(subjects))
+    except (ValueError, TypeError, RecursionError):
+        pass
+    return dict(format=known("format", ("csv", "v3", "static")),
+                scope=known("scope", ("file", "term", "course", "subject", "merged", "legacy")),
+                complete=meta["complete"] == 1, observed=stamp, subject_count=count,
+                origin=known("identity", ("demo", "file", "browser", "legacy")))
+
+
 def _list_terms(db, tables, args):
     where = " WHERE term=?" if "term" in args else ""
     values = (args["term"],) if where else ()
@@ -124,7 +155,8 @@ def _list_terms(db, tables, args):
         term = row["term"]
         if term not in active:
             active[term] = _active(db, tables, term)
-        snapshots.append({**row, "active": row["id"] == active[term]})
+        coverage = _coverage(db, row["id"]) if "snapshot_meta" in tables else None
+        snapshots.append({**row, "active": row["id"] == active[term], "coverage": coverage})
     return dict(snapshots=snapshots, total=total, limit=limit, offset=offset)
 
 
@@ -265,9 +297,10 @@ def _matches(row, args, q, anchor):
             return False
     if not _time_match(row, args, args.get("time", "").strip().casefold()):
         return False
-    return (not q or "".join(q.upper().split()) in code
-            or q in row["title"].casefold() or q in row["teachers"].casefold()
-            or q in row["number"] or _time_match(row, {}, q))
+    if not q:
+        return True
+    text = " ".join(row[k] for k in ("code", "title", "number", "section", "teachers", "rooms", "time")).casefold()
+    return all(word in text or _time_match(row, {}, word) for word in q.split())
 
 
 def _search(db, sid, args, detail):
@@ -281,17 +314,30 @@ def _search(db, sid, args, detail):
     if anchor and q == number:
         q = ""
 
-    def matches():
+    # Match the GUI: prefer the exact code if present before applying any filters.
+    # Fallback to a token search only when that code does not exist in this term.
+    compact = "".join(q.upper().split())
+    exact = re.fullmatch(r"[A-Z]+[0-9]+[A-Z]*", compact)
+    found = False
+
+    def matches(prefer_exact):
+        nonlocal found
         if "number" in args and not anchor:
             return
         for number_key, body in db.execute(
             "SELECT number,body FROM section WHERE snapshot_id=? ORDER BY number", (sid,)
         ):
             row = _decode(number_key, body)
-            if _matches(row, args, q, anchor):
+            if prefer_exact:
+                if row["code"] != compact:
+                    continue
+                found = True
+            if _matches(row, args, "" if prefer_exact else q, anchor):
                 yield _public(row)
 
-    result = _page(matches(), "rows", args)
+    result = _page(matches(exact), "rows", args)
+    if exact and not found:
+        result = _page(matches(False), "rows", args)
     if detail:
         result["section"] = _public(anchor)
     return result
@@ -357,16 +403,21 @@ def _diff(db, tables, args):
         )
         for number, group in groupby(records, key=lambda r: r[0]):
             rows = {side: _public(_decode(number, body)) for _, side, body in group}
-            if len(rows) == 1:
-                side, row = next(iter(rows.items()))
+            if len(rows) == 1 or left["term"] != right["term"]:
+                # Section numbers can be reused in another term.
                 kinds = ("removed", "added") if comparable else ("only_before", "only_after")
-                yield {"number": number, "kind": kinds[side], "code": row["code"], "title": row["title"]}
+                for side, row in rows.items():
+                    yield {"number": number, "kind": kinds[side], "code": row["code"], "title": row["title"]}
                 continue
             a, b = rows[0], rows[1]
-            fields = [k for k in a if k != "seen" and a[k] != b[k]]
+            if a["code"] != b["code"]:
+                yield {"number": number, "kind": "reassigned", "code": b["code"], "fields": ["code"],
+                       "before": {"code": a["code"]}, "after": {"code": b["code"]}}
+                continue
+            fields = sorted(k for k in a.keys() | b.keys() if k != "seen" and a.get(k) != b.get(k))
             if fields:
                 yield {"number": number, "kind": "changed", "code": b["code"], "fields": fields,
-                       "before": {k: a[k] for k in fields}, "after": {k: b[k] for k in fields}}
+                       "before": {k: a.get(k) for k in fields}, "after": {k: b.get(k) for k in fields}}
 
     return {"before": before, "after": after, "comparable": comparable,
             **_page(changes(), "changes", args)}

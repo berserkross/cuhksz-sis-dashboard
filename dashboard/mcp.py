@@ -21,7 +21,7 @@ _DESCRIPTIONS = {
 }
 
 
-def _tools():
+def list_tools():
     return [{"name": name, "description": _DESCRIPTIONS[name], "inputSchema": schema,
              "annotations": {"readOnlyHint": True, "destructiveHint": False,
                              "idempotentHint": True, "openWorldHint": False}}
@@ -128,7 +128,7 @@ class Session:
         elif method == "tools/list":
             if params.keys() - {"_meta"}:
                 return _error(rid, -32602, "Invalid params")
-            result = {"tools": _tools()}
+            result = {"tools": list_tools()}
         elif method == "tools/call":
             try:
                 result = self._call(params)

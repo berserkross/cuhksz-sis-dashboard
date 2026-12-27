@@ -126,6 +126,12 @@ class StdioTests(unittest.TestCase):
         self.assertEqual(expected[0]["section"]["code"], "ABC1001H")
         self.assertEqual(self.cli(["list_terms"])[0]["total"], 1)
 
+    def test_cli_describes_only_public_tools_without_database(self):
+        tools = self.cli(["--schema"])[0]["tools"]
+        self.assertEqual({t["name"] for t in tools}, set(mcp.SCHEMAS))
+        self.assertTrue(all(t["annotations"]["readOnlyHint"] for t in tools))
+        self.connect.assert_not_called()
+
     def test_cli_no_open_on_invalid_arguments(self):
         for argv, body in ((["--db", "elsewhere"], b""), (["mcp", "elsewhere"], b""),
                            (["list_terms", "[]"], b""), (["sync"], b""), ([], b"{"),

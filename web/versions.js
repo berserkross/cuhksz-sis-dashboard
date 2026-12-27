@@ -92,7 +92,7 @@ const fieldNames = {title:'课程名',section:'班次',code:'课号',type:'类�
   pairing:'配对',meetings:'结构化时段',unknown_time:'待定时段'}
 const show = value => value == null ? '未知' : typeof value === 'object' ? JSON.stringify(value) : String(value)
 function changeLabel(change) {
-  const kind = ({added:'新增',removed:'疑似消失',only_after:'仅目标可见',only_before:'仅基准可见',changed:'字段变化'})[change.kind]
+  const kind = ({added:'新增',removed:'疑似消失',only_after:'仅目标可见',only_before:'仅基准可见',changed:'字段变化',reassigned:'班号已换课'})[change.kind]
   const rows = (change.fields || []).map(field=>`<dt>${esc(fieldNames[field] || field)}</dt>
       <dd>${esc(show(change.before[field]))} → ${esc(show(change.after[field]))}</dd>`).join('')
   const label = `<b>${esc(change.code)} · #${esc(change.number)}</b>　${kind}`

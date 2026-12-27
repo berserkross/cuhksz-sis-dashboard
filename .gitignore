@@ -29,6 +29,9 @@
 !/fixtures/
 !/fixtures/synthetic*.json
 !/fixtures/synthetic*.csv
+!/skills/
+!/skills/cuhksz-sis-dashboard/
+!/skills/cuhksz-sis-dashboard/SKILL.md
 tmp/
 /local/
 /reference/

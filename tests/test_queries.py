@@ -120,10 +120,25 @@ class QueryTests(unittest.TestCase):
         self.assertEqual(self.run_query("search_classes", term="Demo")["snapshot_id"], 1)
         self.assertEqual(self.run_query("search_classes", term="Next")["snapshot_id"], 3)
 
+    def test_metadata_is_typed_and_excludes_arbitrary_source_and_labels(self):
+        self.assertIsNone(self.run_query("list_terms")["snapshots"][0]["coverage"])
+        metadata(self.db)
+        self.db.execute("""UPDATE snapshot_meta SET format='v3', identity='file', source='PRIVATE',
+                           observed='2032-01-02', scope='subject', complete=0 WHERE snapshot_id=2""")
+        records = self.run_query("list_terms", term="Demo")["snapshots"]
+        self.assertEqual(records[0]["coverage"], {
+            "format": "v3", "scope": "subject", "complete": False, "origin": "file",
+            "observed": "2032-01-02", "subject_count": 3})
+        self.assertIsNone(records[1]["coverage"]["observed"])
+        self.assertIsNone(records[1]["coverage"]["origin"])
+
     def test_code_suffix_and_number_expand_only_same_course(self):
         for args in ({"q": "abc 1001 h"}, {"q": "0002"}, {"number": "0001"}, {"code": "abc 1001H"}):
             self.assertEqual(self.search(**args), ["0001", "0002"])
         self.assertEqual(self.search(code="ABC1001"), ["0003"])
+        self.assertEqual(self.search(q="abC 1001"), ["0003"])
+        self.assertEqual(self.search(q="abc 100"), ["0001", "0002", "0003"])
+        self.assertEqual(self.search(q="信号 Tutor"), ["0001"])
         self.assertEqual(self.search(number="1"), [])
         self.assertEqual(self.search(q="0002", limit=1, offset=1), ["0002"])
         data = self.run_query("get_section", snapshot_id=1, number="0002", limit=1)
@@ -178,6 +193,23 @@ class QueryTests(unittest.TestCase):
         self.assertEqual(data["right"]["unknown"], ["0004"])
         self.assertEqual(self.run_query("compare_plans", term="Demo", left=[], right=[])["left"]["credits"], 0)
 
+    def test_diff_optional_time_marker_is_symmetric(self):
+        self.db.execute("""UPDATE section SET body=json_remove(body, '$.unknown_time')
+                           WHERE snapshot_id=2 AND number='0001'""")
+        for old, new, values in ((1, 2, [True, None]), (2, 1, [None, True])):
+            change = self.run_query("diff_snapshots", before=old, after=new)["changes"][0]
+            self.assertIn("unknown_time", change["fields"])
+            self.assertEqual([change[side]["unknown_time"] for side in ("before", "after")], values)
+
+    def test_reused_number_has_distinct_identity(self):
+        metadata(self.db)
+        self.db.execute("""UPDATE section SET body=json_set(body, '$.code','XYZ2000')
+                           WHERE snapshot_id=2 AND number='0001'""")
+        change = self.diff()["changes"][0]
+        self.assertEqual(change["kind"], "reassigned")
+        self.assertEqual((change["before"], change["after"]),
+                         ({"code": "ABC1001H"}, {"code": "XYZ2000"}))
+
     def test_same_scope_changes_ignore_observation_timestamp(self):
         metadata(self.db)
         data = self.diff()
@@ -197,7 +229,10 @@ class QueryTests(unittest.TestCase):
     def test_incomparable_legacy_incomplete_different_or_corrupt_scopes(self):
         self.assert_observed(self.diff())
         metadata(self.db)
-        self.assert_observed(self.diff(after=3))
+        cross = self.diff(after=3)
+        self.assertFalse(cross["comparable"])
+        self.assertEqual(cross["total"], 8)
+        self.assertEqual([c["kind"] for c in cross["changes"][:2]], ["only_before", "only_after"])
         for key, value in (("scope", "other"), ("source", "other"), ("identity", "other"),
                            ("complete", 0), ("subjects", '["XYZ"]'), ("filters", "{}"),
                            ("filters", "invalid"), ("subjects", None), ("identity", "")):

@@ -16,6 +16,7 @@
 | 03:32 | `scripts/check_connector.py` 六组、`scripts/check_gui.py` 重开与窄屏、`test_http.py` 16 项和 `node --test tests/personal.mjs` 10 项通过。下一步接入周表、排课搜索和两方案比较。 |
 | 03:38 | `scripts/check_gui.py` 实测取消与采用、两方案对比、冲突无解、日历、回滚与窄屏重启。全量 174 项 Python、45 项 Node 通过。下一步加六区侧栏、学期概览及维护工具。 |
 | 03:42 | `scripts/check_gui.py` 在 320、390、768、1024、1280 五个视口逐页核查，另在 1440 桌面验收交互。`node --test tests/overview.mjs` 已通过。下一步校验 CLI、MCP 与 HTTP 等价性和仓库内 Skill。 |
+| 03:48 | `python -B scripts/check_contract.py tmp/<新目录> --sdk` 通过 11 组多入口一致性检查、5 个 Skill 示例和独立 Python MCP 客户端的 5 项调用。Skill 格式验证通过，样例与库字节未变。六区 GUI 已推送至 `cbf11d8`，CI 通过。下一步做中断恢复和持续回归。 |
 
 ## 历史记录 · Phase 0.5 暂停与恢复
 

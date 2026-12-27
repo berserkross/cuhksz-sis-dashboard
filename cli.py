@@ -1,5 +1,6 @@
 """Read-only JSON CLI. No client setup or database initialization.
 
+python -B cli.py --schema          # inspect tools without opening a database
 python -B cli.py list_terms
 python -B cli.py search_classes '{"snapshot_id":1,"q":"ABC 1001H"}'
 python -B cli.py get_section -    # read arguments from stdin
@@ -8,7 +9,7 @@ python -B cli.py mcp              # newline-delimited MCP over stdio
 """
 import sys
 
-from dashboard.mcp import DATABASE, MAX_INPUT, parse_json, serve, write_json
+from dashboard.mcp import DATABASE, MAX_INPUT, list_tools, parse_json, serve, write_json
 from dashboard.queries import execute
 
 
@@ -16,6 +17,9 @@ def main(argv=None, *, db_path=DATABASE, stdin=None, stdout=None):
     argv = sys.argv[1:] if argv is None else argv
     source = stdin if stdin is not None else sys.stdin.buffer
     sink = stdout if stdout is not None else sys.stdout.buffer
+    if argv in (["--schema"], ["--help"], ["-h"]):
+        write_json(sink, {"tools": list_tools()})
+        return 0
     if argv == ["mcp"]:
         serve(db_path, source, sink)
         return 0
