@@ -101,6 +101,9 @@ class Locator:
             raise node.error
         if node.after:
             node.after()
+        if expression == app._LOAD_GRID:
+            node.strict_number = arg["strictNumber"]
+            return node.projection
         if expression == app._MASK:
             return node.mask_reply
         assert expression == app._PROJECT and timeout > 0
@@ -147,6 +150,91 @@ class Cases(unittest.TestCase):
         self.assertEqual(str(caught.exception), app._MESSAGES[code])
         self.assertNotIn("sensitive", str(caught.exception))
         self.assertIsNone(caught.exception.__context__)
+
+    def nested(self, reply):
+        page = Node("page")
+        grid = page.add("iframe", name="TargetContent").add("table", "DERIVED_SSTSNAV$scroll$0")
+        grid.projection = reply
+        return page, grid
+
+    def test_nested_failures_preserve_codes_without_leaking_the_projection(self):
+        for reason, state in app.LOAD_DIAGNOSTICS.items():
+            with self.subTest(reason=reason):
+                page, grid = self.nested(reason)
+                with self.assertRaises(ApplicationError) as caught:
+                    read_applications(page, "load", strict_number=True)
+                self.assertEqual(grid.evaluations, [app._LOAD_GRID])
+                self.assertIs(grid.strict_number, True)
+                self.assertEqual(caught.exception.code, state)
+                self.assertEqual(caught.exception.diagnostic, reason)
+                self.assertEqual(str(caught.exception), app._MESSAGES[state])
+                self.assertIsNone(caught.exception.__context__)
+
+    def test_nested_success_legacy_format_and_invalid_calendar_day(self):
+        for strict in (False, True):
+            page, grid = self.nested([dict(status="待审批", date="2096/2/29 7:31:02 PM", masked="••••42")])
+            summary = (read_applications(page, "load", strict_number=True) if strict
+                       else read_applications(page, "load"))
+            self.assertIs(grid.strict_number, strict)
+            self.assertEqual(summary, dict(module="load", rows=[
+                dict(status="待审批", date="2096-02-29 19:31:02", masked="••••42")]))
+        page, _ = self.nested([dict(status="待审批", date="2097/2/29")])
+        with self.assertRaises(ApplicationError) as caught:
+            read_applications(page, "load")
+        self.assertEqual(caught.exception.code, "schema")
+        self.assertEqual(caught.exception.diagnostic, "date_unsupported")
+        self.assertIsNone(caught.exception.__context__)
+
+    def test_nested_empty_partial_foreign_and_untrusted_replies(self):
+        for reply, state in [
+            ("empty", "empty"), ([], "partial"), ("partial", "partial"),
+            ("empty_unconfirmed", "partial"), ("mismatch", "mismatch"), ("limit", "limit"),
+            (None, "schema"), ("number_sensitive", "schema"), ({"raw": "sensitive"}, "schema"),
+            ([dict(status="待审批", date="2096-02-29", reason="sensitive")], "schema"),
+        ]:
+            page, _ = self.nested(reply)
+            self.fails(state, read_applications, page, "load")
+        page, grid = self.nested("empty")
+        grid.error = RuntimeError("sensitive")
+        self.fails("schema", read_applications, page, "load")
+        page, grid = self.nested("empty")
+        self.fails("navigate", read_applications, page, "approval")
+        self.assertFalse(grid.evaluations)
+
+    def test_only_matching_load_diagnostics_cross_the_service_boundary(self):
+        # The injected bridge never opens a window, starts a worker or uses a store.
+        from dashboard.online import Online
+        from types import SimpleNamespace
+
+        task = dict(action="applications", module="load", consent=True)
+        bridge = SimpleNamespace(call=lambda request: reply)
+        service = Online(None, bridge=bridge)
+        for reason, state in app.LOAD_DIAGNOSTICS.items():
+            reply = dict(state=state, diagnostic=reason, message="sensitive", raw="sensitive")
+            answer = service.request(task)
+            self.assertEqual(set(answer), {"state", "message", "diagnostic"})
+            self.assertEqual((answer["state"], answer["diagnostic"]), (state, reason))
+            self.assertNotIn("sensitive", str(answer))
+            for other in ("late_drop", "approval"):
+                answer = service.request(dict(task, module=other))
+                self.assertEqual(answer["state"], "schema")
+                self.assertNotIn("diagnostic", answer)
+        for reply in [
+            dict(state="partial", diagnostic="date_unsupported"),
+            dict(state="empty", diagnostic="empty_unconfirmed"),
+            dict(state="success", diagnostic="status_missing"),
+            dict(state="partial", diagnostic="pagination", summary={"rows": []}),
+            *(dict(state="partial", diagnostic=bad) for bad in (None, ["pagination"], {}, "sensitive")),
+        ]:
+            answer = service.request(task)
+            self.assertEqual(answer["state"], "schema")
+            self.assertEqual(set(answer), {"state", "message"})
+            self.assertNotIn("sensitive", str(answer))
+        for state in ("partial", "schema", "empty", "permission", "login"):
+            reply = dict(state=state)
+            answer = service.request(task)
+            self.assertEqual(answer["state"], state)
+            self.assertEqual(set(answer), {"state", "message"})
 
     def test_load_chinese_and_optional_mask(self):
         grid = Grid(count=2)

@@ -28,9 +28,29 @@ const states = {
   failed: ['请求失败', '请检查本机服务，本次未自动重试。']
 }
 
+// Only the load grid has verified diagnostic codes. A code must agree with
+// its legacy state and never supplies text, a column label or a field value.
+const loadDiagnostics = {
+  pagination: ['partial', '分页范围无法核实。请确认结果已加载完毕，且当前页包含全部记录。'],
+  empty_unconfirmed: ['partial', '无法确认列表为空。请在课业负荷变动申请页手动搜索并核对结果。'],
+  number_missing: ['partial', '缺少可核实的申请编号字段。'],
+  status_missing: ['partial', '缺少可核实的审批状态字段。'],
+  date_missing: ['partial', '缺少可核实的提交日期字段。'],
+  number_ambiguous: ['schema', '申请编号列有歧义。请在 SIS 原页核对。'],
+  status_ambiguous: ['schema', '审批状态列有歧义。请在 SIS 原页核对。'],
+  date_ambiguous: ['schema', '提交日期列有歧义。请在 SIS 原页核对。'],
+  number_unsupported: ['schema', '暂不支持当前申请编号格式。请在 SIS 原页核对。'],
+  status_unsupported: ['schema', '暂不支持当前审批状态格式。请在 SIS 原页核对。'],
+  date_unsupported: ['schema', '暂不支持当前提交日期格式。请在 SIS 原页核对。']
+}
+
 export function personalState(state) {
   const [title, hint] = typeof state === 'string' && Object.hasOwn(states, state)
     ? states[state] : states.schema
+  return stateView(title, hint)
+}
+
+function stateView(title, hint) {
   return `<p class="personal-state"><span class="pill">${title}</span> ${hint}</p>`
 }
 
@@ -42,10 +62,18 @@ function fields(value, ...allowed) {
     Object.keys(value).every(k => allowed.includes(k))
 }
 
-function responseState(response) {
-  if (!fields(response, 'state', 'message') ||
+function responseState(response, module) {
+  if (!fields(response, 'state', 'message', 'diagnostic') ||
       (Object.hasOwn(response, 'message') && typeof response.message !== 'string') ||
       ['idle', 'reading', 'failed'].includes(response.state)) return personalState('schema')
+  if (Object.hasOwn(response, 'diagnostic')) {
+    const reason = response.diagnostic
+    if (module !== 'load' || typeof reason !== 'string' || !Object.hasOwn(loadDiagnostics, reason))
+      return personalState('schema')
+    const [state, hint] = loadDiagnostics[reason]
+    if (response.state !== state) return personalState('schema')
+    return stateView(states[state][0], hint)
+  }
   return personalState(response.state)
 }
 
@@ -61,7 +89,7 @@ function validRow(row) {
 
 export function personalResult(module, response) {
   if (typeof module !== 'string' || !Object.hasOwn(modules, module)) return personalState('mismatch')
-  if (response?.state !== 'success') return responseState(response)
+  if (response?.state !== 'success') return responseState(response, module)
   if (!fields(response, 'state', 'message', 'summary') ||
       (Object.hasOwn(response, 'message') && typeof response.message !== 'string')) return personalState('schema')
   const summary = response.summary
@@ -92,8 +120,9 @@ export function personalView() {
     <p class="notice"><strong>只读 · 摘要尚未实机验证通过</strong>　课业负荷入口已核对，真实摘要未通过格式校验。其余模块的自动读取仅通过模拟测试。遇到不匹配请以 SIS 原页为准。</p>
     <ol class="personal-steps">
       <li>打开专用 Chrome，在窗口内自行登录 SIS 并完成验证。</li>
-      <li>在 SIS 主页的「主菜单」点 Personal Center（人像旁），进入「我的申请」。选择对应类型，点「搜索」并等待列表加载。</li>
-      <li>回到这里，勾选对应模块并点击「读取一次」。每次都需重新同意。</li>
+      <li>在 SIS 首页右侧的「主菜单」里，点左上角人像旁的 Personal Center，再点「我的申请」。</li>
+      <li>查看课业负荷时，进入「课业负荷变动申请」，手动点「搜索」，等待结果列表加载完毕。初始空行不能说明没有申请。</li>
+      <li>让专用窗口停在目标列表。回到这里，勾选对应模块并点击「读取一次」。每次都需重新同意。</li>
     </ol>
     <div class="row personal-row">
       <button type="button" class="primary" id="personal-open">打开专用 Chrome</button>
@@ -101,7 +130,7 @@ export function personalView() {
       <a href="https://registry.cuhk.edu.cn/en/page/338" target="_blank" rel="noopener noreferrer">校方审批流程说明 ↗</a>
     </div>
     <div id="personal-window" role="status"></div>
-    <p class="note">不读取身份信息或附件，不提交或撤销申请，不自动查询或重试。仅在内存保留最近一次摘要。切离个人中心、离开页面或页面隐藏满 5 分钟时自动清空。清空本页不会断开窗口。</p>
+    <p class="note">不读取申请正文、身份信息或附件，完整申请编号不会离开 SIS 页面。不提交、撤销或审批申请，不自动查询或重试。仅在内存保留最近一次摘要。切离个人中心、离开页面或页面隐藏满 5 分钟时自动清空。清空本页不会断开窗口。</p>
     <details id="personal-demo" class="personal-demo">
       <summary>本机合成演示 · 无需连接 SIS</summary>
       <p class="note">以下为虚构的课业负荷变动样例，与本人申请无关。</p>

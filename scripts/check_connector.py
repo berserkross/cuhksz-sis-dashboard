@@ -290,6 +290,21 @@ def verify_applications(browser):
         row = dict(status="待审批", masked="••••42", date="2096-02-29 19:31:02")
         assert win.handle(task) == dict(state="success", summary=dict(module="load", rows=[row]))
         assert target.get_by_text("搜索").is_visible()
+        for source, replacement, expected in [
+            ("1/1", "1/3", "pagination"), ("1/1", "0/0", "empty_unconfirmed"),
+            ("000042", "A000042", "number_unsupported"), ("000042", "", "number_missing"),
+            ("Pending", "", "status_missing"), ("Pending", "EXCLUDED", "status_unsupported"),
+            ("2096/2/29", "2097/2/29", "date_unsupported"),
+            ("2096/2/29 7:31:02 PM", "", "date_missing"),
+        ]:
+            target.set_content(html.replace(source, replacement))
+            try:
+                win.handle(task)
+            except ApplicationError as exc:
+                assert exc.diagnostic == expected, (expected, exc.code, exc.diagnostic)
+            else:
+                raise AssertionError(f"Expected {expected}")
+        assert target.get_by_text("搜索").is_visible()
         target.set_content(html.replace("申请单号", "其他编号"))
         assert "masked" not in read_applications(page, "load")["rows"][0]
         for source, replacement, reason in [

@@ -68,7 +68,7 @@ class Window:
                 page.bring_to_front()
             return result("ready")
         if action == "applications":
-            summary = read_applications(page, request["module"])
+            summary = read_applications(page, request["module"], strict_number=True)
             if not allowed(page):
                 return result("login")
             return {"state": "success", "summary": summary}
@@ -99,7 +99,11 @@ def main():
                 try:
                     message = json.loads(raw)
                     reply = window.handle(message)
-                except (ClassSearchError, CatalogError, ApplicationError) as exc:
+                except ApplicationError as exc:
+                    reply = result(exc.code)
+                    if exc.diagnostic:
+                        reply["diagnostic"] = exc.diagnostic
+                except (ClassSearchError, CatalogError) as exc:
                     reply = result(exc.code)
                 except Exception as exc:
                     reply = result("timeout" if type(exc).__name__ == "TimeoutError" else "schema")

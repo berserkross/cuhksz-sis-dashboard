@@ -12,7 +12,7 @@ import sys
 import threading
 import time
 
-from .applications import ApplicationError, authorised, validate_summary
+from .applications import LOAD_DIAGNOSTICS, ApplicationError, authorised, validate_summary
 from .catalog import parse_catalog, save_catalog
 from .versions import prepare, pack
 
@@ -186,6 +186,12 @@ class Online:
             self.pending = None
             module = data["module"]
             reply = self.bridge.call(dict(action=action, module=module, consent=True))
+            if "diagnostic" in reply:
+                reason = reply["diagnostic"]
+                if (module != "load" or type(reason) is not str or reason not in LOAD_DIAGNOSTICS
+                        or reply["state"] != LOAD_DIAGNOSTICS[reason] or "summary" in reply):
+                    return result("schema")
+                return result(reply["state"], diagnostic=reason)
             if reply["state"] != "success":
                 return result(reply["state"])
             try:

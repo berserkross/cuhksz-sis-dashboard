@@ -22,10 +22,28 @@ _MESSAGES = {
 }
 
 
+# The browser only returns these fixed reasons. Keep the legacy error codes
+# for callers that do not display a more specific explanation.
+LOAD_DIAGNOSTICS = {
+    "pagination": "partial",
+    "empty_unconfirmed": "partial",
+    "number_missing": "partial",
+    "status_missing": "partial",
+    "date_missing": "partial",
+    "number_ambiguous": "schema",
+    "status_ambiguous": "schema",
+    "date_ambiguous": "schema",
+    "number_unsupported": "schema",
+    "status_unsupported": "schema",
+    "date_unsupported": "schema",
+}
+
+
 class ApplicationError(ValueError):
     def __init__(self, code: str):
-        self.code = code
-        super().__init__(_MESSAGES[code])
+        self.diagnostic = code if code in LOAD_DIAGNOSTICS else None
+        self.code = LOAD_DIAGNOSTICS.get(code, code)
+        super().__init__(_MESSAGES[self.code])
 
 
 _MAX_ROWS = 50
@@ -278,7 +296,7 @@ _MASK = r"""(node) => {
 # The school uses a shared navigation grid. Refuse to project it unless the
 # course-load title, search control, row ownership, headings and pager agree.
 # A single synchronous DOM pass prevents pairing fields from different renders.
-_LOAD_GRID = r"""(outer, {statuses, date, range, limit}) => {
+_LOAD_GRID = r"""(outer, {statuses, date, range, limit, strictNumber}) => {
     const visible = n => n && n.getClientRects().length > 0 &&
         getComputedStyle(n).visibility === "visible";
     const matches = (root, sel) => [...root.querySelectorAll(sel)].filter(visible);
@@ -294,28 +312,57 @@ _LOAD_GRID = r"""(outer, {statuses, date, range, limit}) => {
         || !search || !/^(搜索|查询|Search)$/i.test(text(search))) return "mismatch";
     if (matches(doc, '[id^="CUSZ_LCD_"],[id^="CUSZ_EXCDAPRHIS"]').length) return "mismatch";
     const pager = one(doc, ".PSGRIDCOUNTER,.PSLEVEL1GRIDCOUNTER,.PSLEVEL2GRIDCOUNTER");
-    if (!pager || !outer.contains(pager) || pager.childElementCount) return "partial";
+    if (!pager || !outer.contains(pager) || pager.childElementCount) return "pagination";
     const page = text(pager).match(new RegExp("^(?:" + range + ")$", "i"));
-    if (!page) return "partial";
+    if (!page) return "pagination";
     const total = +page[3];
     if (total > limit) return "limit";
-    const fields = ["CUSZ_APPL_ID", "CHN_APPR_STATUS", "PTSUBMITDTTM"];
     const prefix = "CUSZ_CRSL_SMTLS_";
-    if (!total && !+page[1] && !+(page[2] || 0)) {
-        const empty = one(outer, '[role="status"],.PSERROR');
-        if (empty && /^(?:无记录|没有记录|未找到匹配的记录|No records found)[。.!]?$/i.test(text(empty))
-            && !matches(doc, '[id^="' + prefix + '"]').length) return "empty";
-        return "partial";
+    const notices = matches(outer, '[role="status"],.PSERROR');
+    const isEmpty = n => !n.childElementCount &&
+        /^(?:无记录|没有记录|未找到匹配的记录|No records found)[。.!]?$/i.test(text(n));
+    if (!total) {
+        if (+page[1] || +(page[2] || 0)) return "pagination";
+        // A blank initial row, even without known field IDs, contradicts an empty result.
+        if (notices.length !== 1 || matches(doc, '[id^="' + prefix + '"]').length ||
+            matches(outer, 'tr[id^="trDERIVED_SSTSNAV$0_row"],:scope table td').length ||
+            !isEmpty(notices[0]))
+            return "empty_unconfirmed";
+        return "empty";
     }
-    if (+page[1] !== 1 || +(page[2] || page[1]) !== total) return "partial";
+    if (+page[1] !== 1 || +(page[2] || page[1]) !== total) return "pagination";
+    // A role on a data cell is not a license to inspect it as a notice.
+    if (notices.some(n => n !== pager && n.closest("table") === outer && isEmpty(n)))
+        return "empty_unconfirmed";
     const grid = one(outer, 'table[class*="GRID"]:has(> tbody > tr[id^="trDERIVED_SSTSNAV$0_row"])');
-    if (!grid || grid.rows.length !== total + 1) return "partial";
+    if (!grid) return "partial";
+    if (grid.rows.length !== total + 1) return "pagination";
     const header = grid.rows[0];
-    const patterns = [/^(?:申请单号|申请编号|Application (?:No\.?|Number))$/i,
-                      /^(?:审批状态|Approval Status)$/i,
-                      /^(?:已提交日期\s*时间|提交时间|Submitted Date Time|Submitted Date\/Time)$/i];
-    for (const field of fields) {
-        if (matches(doc, '[id^="' + prefix + field + '$"]').length !== total) return "partial";
+    const fields = [
+        ["number", "CUSZ_APPL_ID", /^(?:申请单号|申请编号|Application (?:No\.?|Number))$/i],
+        ["status", "CHN_APPR_STATUS", /^(?:审批状态|Approval Status)$/i],
+        ["date", "PTSUBMITDTTM", /^(?:已提交日期\s*时间|提交时间|Submitted Date Time|Submitted Date\/Time)$/i],
+    ];
+    const columns = [];
+    for (const [name, field, heading] of fields) {
+        const base = prefix + field + "$";
+        const nodes = matches(doc, '[id^="' + base + '"]');
+        const byId = new Map(nodes.map(n => [n.id, n]));
+        if (byId.size !== nodes.length || nodes.length > total) return name + "_ambiguous";
+        if (nodes.length < total) return name + "_missing";
+        columns.push({name, base, byId, heading});
+    }
+    function checkField(n, row, heading) {
+        if (!n) return "_missing";
+        const cell = n.closest("td");
+        if (!cell || cell.parentElement !== row) return "_ambiguous";
+        const h = header.cells[cell.cellIndex];
+        if (!visible(h) || !n.matches("span") || n.childElementCount ||
+            n.parentElement.id !== "win0div" + n.id || !h.matches('th[scope="col"]') ||
+            h.querySelector("input,select,textarea,img") || h.childElementCount > 1) return "_unsupported";
+        if ([n, n.parentElement, cell, h].some(el => el.matches("[aria-label],[aria-labelledby],[headers]")))
+            return "_ambiguous";
+        return heading.test(text(h)) ? null : "_unsupported";
     }
     const rows = [];
     for (let i = 0; i < total; i++) {
@@ -323,27 +370,29 @@ _LOAD_GRID = r"""(outer, {statuses, date, range, limit}) => {
         if (row.id !== "trDERIVED_SSTSNAV$0_row" + (i + 1) || !visible(row)
             || row.cells.length !== header.cells.length ||
             [...row.cells, ...header.cells].some(c => c.colSpan !== 1 || c.rowSpan !== 1)) return "partial";
-        const [number, status, submitted] = fields.map((field, k) => {
-            const id = prefix + field + "$" + i;
-            const n = one(row, 'span[id="' + id + '"]');
-            if (!n || n.childElementCount || n.parentElement.id !== "win0div" + id) return null;
-            const cell = n.closest("td");
-            if (!cell || cell.parentElement !== row) return null;
-            const h = header.cells[cell.cellIndex];
-            if (!visible(h) || !h.matches('th[scope="col"]') || !patterns[k].test(text(h))
-                || h.querySelector("input,select,textarea,img") || h.childElementCount > 1) return null;
-            return n;
-        });
-        if (!status || !submitted) return "schema";
-        const state = text(status).toLowerCase();
-        const when = text(submitted).replace(/(\d)([ap]m)$/i, "$1 $2");
-        if (!state || !when) return "partial";
-        if (state.length > 48 || when.length > 48 ||
-            !new RegExp("^(?:" + date + ")$", "i").test(when)) return "schema";
-        const item = {status: Object.hasOwn(statuses, state) ? statuses[state] : "未知", date: when};
-        if (number && !number.matches('[aria-label],[aria-labelledby]')) {
-            const digits = text(number);
+        const cells = {};
+        for (const {name, base, byId, heading} of columns) {
+            const n = byId.get(base + i);
+            const issue = checkField(n, row, heading);
+            if (issue) {
+                // Older callers allow an unverifiable optional mask to be omitted.
+                if (name === "number" && !strictNumber && issue !== "_missing") continue;
+                return name + issue;
+            }
+            cells[name] = n;
+        }
+        const state = text(cells.status).toLowerCase();
+        if (!state) return "status_missing";
+        if (state.length > 48 || !Object.hasOwn(statuses, state)) return "status_unsupported";
+        const when = text(cells.date).replace(/(\d)([ap]m)$/i, "$1 $2");
+        if (!when) return "date_missing";
+        if (when.length > 48 || !new RegExp("^(?:" + date + ")$", "i").test(when))
+            return "date_unsupported";
+        const item = {status: statuses[state], date: when};
+        if (cells.number) {
+            const digits = text(cells.number);
             if (/^[0-9]{4,20}$/.test(digits)) item.masked = "••••" + digits.slice(-2);
+            else if (strictNumber) return digits ? "number_unsupported" : "number_missing";
         }
         rows.push(item);
     }
@@ -351,7 +400,7 @@ _LOAD_GRID = r"""(outer, {statuses, date, range, limit}) => {
 }"""
 
 
-def _load_grid(page):
+def _load_grid(page, strict_number=False):
     _guard(page)
     if page.locator(_FRAME).count() > 1:
         raise ApplicationError("navigate")
@@ -363,21 +412,24 @@ def _load_grid(page):
         return None
     if grid.count() != 1:
         raise ApplicationError("schema")
-    rows = grid.evaluate(_LOAD_GRID, {"statuses": _STATUSES, "date": _DATE,
-                                     "range": _RANGE, "limit": _MAX_ROWS}, timeout=_TIMEOUT)
-    if type(rows) is str and rows in _MESSAGES:
+    rows = grid.evaluate(_LOAD_GRID, {"statuses": _STATUSES, "date": _DATE, "range": _RANGE,
+                                     "limit": _MAX_ROWS, "strictNumber": strict_number}, timeout=_TIMEOUT)
+    if type(rows) is str and (rows in _MESSAGES or rows in LOAD_DIAGNOSTICS):
         raise ApplicationError(rows)
     if type(rows) is not list:
         raise ApplicationError("schema")
     for row in rows:
-        row["date"] = _date(row["date"])
+        try:
+            row["date"] = _date(row["date"])
+        except ApplicationError:
+            raise ApplicationError("date_unsupported") from None
     return validate_summary({"module": "load", "rows": rows}, "load")
 
 
-def _read(page, module):
+def _read(page, module, strict_number):
     record = _module(module)
     if module == "load":
-        summary = _load_grid(page)
+        summary = _load_grid(page, strict_number)
         if summary is not None:
             return summary
     root, table = _grid(page, module, record)
@@ -408,12 +460,15 @@ def _read(page, module):
     return validate_summary({"module": module, "rows": result}, module)
 
 
-def read_applications(page, module) -> dict:
-    """Read a single authorized, already-open result. No navigation or retries."""
+def read_applications(page, module, *, strict_number=False) -> dict:
+    """Read once. The worker requests diagnostics for unverifiable load numbers.
+
+    Legacy callers may still omit an unverified mask. Neither path exports raw IDs.
+    """
     try:
-        return _read(page, module)
+        return _read(page, module, strict_number)
     except ApplicationError as exc:
-        code = exc.code
+        code = exc.diagnostic or exc.code
     except Exception as exc:
         code = "timeout" if isinstance(exc, TimeoutError) or type(exc).__name__ == "TimeoutError" else "schema"
     # Driver exceptions may include arbitrary page content. Drop the exception chain.

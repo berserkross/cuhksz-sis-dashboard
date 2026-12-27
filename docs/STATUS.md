@@ -19,6 +19,7 @@
 | 03:48 | `python -B scripts/check_contract.py tmp/<新目录> --sdk` 通过 11 组多入口一致性检查、5 个 Skill 示例和独立 Python MCP 客户端的 5 项调用。Skill 格式验证通过，样例与库字节未变。六区 GUI 已推送至 `cbf11d8`，CI 通过。下一步做中断恢复和持续回归。 |
 | 03:52 | `python -B scripts/check_recovery.py tmp/<新目录>` 两个中断点、备份、重启和冲突目标保护通过。`maintenance.py check` 与两份历史备份的 `verify` 均通过。`b570fd5` 远端检查通过。下一步接入持续回归并复核浏览器。 |
 | 03:56 | `python -I -B` 在准备好的系统 Chrome 环境执行本机隔离探针。原始查看器与工作台浏览器对照均通过，方法与范围见 [上游复验](SCHEDULER_CHECK.md)。`6a7b10f` 已推送。下一步将集成回归加入现有检查。 |
+| 04:00 | `scripts/check_connector.py` 六组 Chrome 模拟通过，含课业负荷异常分类。Node 与 Python 验证未知诊断不透传。上游浏览器对照已推送 `aa47cd8`。下一步验收大列表和按需同步完整流程。 |
 
 ## 历史记录 · Phase 0.5 暂停与恢复
 

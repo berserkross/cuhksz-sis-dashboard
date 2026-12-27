@@ -1,5 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { runInNewContext } from 'node:vm'
 import { bindPersonal, personalResult, personalState, personalView } from '../web/personal.js'
 
 const sample = {status:'待审批', date:'2040-02-29 23:59:59', masked:'••••03'}
@@ -227,4 +229,166 @@ test('后台超时后在途响应不能恢复摘要，切回后仍需重新同�
   assert.equal(get('result-approval').innerHTML, personalState('idle'))
   await click('read-approval')
   assert.equal(calls.length, 1)
+})
+
+test('首页路径和初始空行提示只引导手动搜索', () => {
+  const view = personalView()
+  assert.match(view, /SIS 首页右侧.*主菜单.*左上角人像.*Personal Center.*我的申请[\s\S]*课业负荷变动申请.*手动点「搜索」.*初始空行/)
+  assert.match(view, /不读取申请正文.*附件.*完整申请编号不会离开 SIS/)
+})
+
+test('嵌套表诊断仅接受对应模块、原状态和白名单字段', () => {
+  const checks = [
+    ['partial', 'pagination', /分页范围/],
+    ['partial', 'empty_unconfirmed', /无法确认列表为空/]
+  ]
+  for (const [field, name] of Object.entries({number:'申请编号', status:'审批状态', date:'提交日期'})) {
+    checks.push(['partial', field + '_missing', new RegExp('缺少.*' + name)],
+      ['schema', field + '_ambiguous', new RegExp(name + '.*歧义')],
+      ['schema', field + '_unsupported', new RegExp('暂不支持.*' + name)])
+  }
+  for (const [state, diagnostic, hint] of checks) {
+    const reply = {state, diagnostic, message:untrusted}
+    const html = personalResult('load', reply)
+    assert.match(html, hint)
+    assert.doesNotMatch(html, /svg|unexpected|有记录|明确无记录|••••/)
+    for (const other of ['late_drop', 'approval'])
+      assert.equal(personalResult(other, reply), personalState('schema'))
+    for (const bad of [{...reply, state:'empty'}, {...reply, summary:{}}, {...reply, raw:untrusted},
+      {...reply, state:state === 'partial' ? 'schema' : 'partial'}, {...success('load'), diagnostic}])
+      assert.equal(personalResult('load', bad), personalState('schema'))
+  }
+  for (const diagnostic of [null, ['pagination'], 'constructor', '__proto__', untrusted])
+    assert.equal(personalResult('load', {state:'partial', diagnostic}), personalState('schema'))
+})
+
+test('诊断会清除旧摘要，重新授权前不再发送', async t => {
+  const {check, click, get, calls} = page(t)
+  check('load')
+  await click('read-load', success('load'))
+  check('load')
+  await click('read-load', {state:'schema', diagnostic:'status_ambiguous', message:untrusted})
+  assert.match(get('result-load').innerHTML, /审批状态列有歧义/)
+  assert.doesNotMatch(get('result-load').innerHTML, /••••|有记录|unexpected/)
+  assert.equal(get('consent-load').checked, false)
+  assert.equal(get('read-load').disabled, true)
+  await click('read-load')
+  assert.equal(calls.length, 2)
+})
+
+// Exercise the actual page projection against a tiny in-memory DOM double.
+// Supply only the selectors and synthetic values needed for this contract.
+const source = readFileSync(new URL('../dashboard/applications.py', import.meta.url), 'utf8')
+const project = runInNewContext(source.match(/^_LOAD_GRID = r"""([\s\S]*?)"""/m)[1], {
+  getComputedStyle: () => ({visibility:'visible'})
+})
+
+function loadGrid() {
+  const node = (innerText, tag) => ({
+    innerText, childElementCount:0, colSpan:1, rowSpan:1,
+    closest:() => outer, getClientRects() { return this.hidden ? [] : [1] },
+    matches(selector) { return selector === tag || (this.ambiguous && selector.includes('[aria-label]')) },
+    querySelector() { return null }
+  })
+  const title = node('课业负荷变动申请'), search = node('搜索'), pager = node('1/1')
+  const header = {cells:['申请单号', '审批状态', '已提交日期 时间'].map(t => node(t, 'th[scope="col"]'))}
+  const row = {...node(), id:'trDERIVED_SSTSNAV$0_row1', cells:[]}
+  const grid = {...node(), rows:[header, row]}
+  const fields = ['CUSZ_APPL_ID', 'CHN_APPR_STATUS', 'PTSUBMITDTTM'].map((key, i) => {
+    const id = 'CUSZ_CRSL_SMTLS_' + key + '$0'
+    const cell = {...node(), cellIndex:i, parentElement:row}
+    row.cells.push(cell)
+    return {...node(['000042', 'Pending', '2096/2/29'][i], 'span'), id,
+      parentElement:{...node(), id:'win0div' + id}, closest:() => cell}
+  })
+  const notices = [], pagers = [pager]
+  const doc = {querySelectorAll(selector) {
+    if (selector === '.PATRANSACTIONTITLE') return [title]
+    if (selector === 'a[id="CUSZ_CRLOAD_DVW_SEARCH_BTN"]') return [search]
+    if (selector.includes('CUSZ_LCD_')) return []
+    if (selector.startsWith('.PSGRIDCOUNTER')) return pagers
+    const prefix = selector.match(/^\[id\^="([^"]+)"\]$/)?.[1]
+    assert.ok(prefix, selector)
+    return fields.filter(n => n.id.startsWith(prefix))
+  }}
+  const outer = {ownerDocument:doc, contains:n => n === pager, querySelectorAll(selector) {
+    if (selector.startsWith('[role="status"]')) return notices
+    if (selector.startsWith('tr[id^=')) {
+      assert.ok(selector.includes(':scope table td'))
+      return grid.rows.slice(1)
+    }
+    assert.ok(selector.startsWith('table[class*="GRID"]:has('), selector)
+    return [grid]
+  }}
+  const run = (strictNumber = true) => structuredClone(project(outer, {
+    statuses:{pending:'待审批'}, date:'[0-9]{4}/[0-9]/[0-9]{2}',
+    range:'([0-9]+)(?:-([0-9]+))?/([0-9]+)', limit:50, strictNumber
+  }))
+  return {run, fields, heads:header.cells, pager, pagers, grid, notices, title, node}
+}
+
+test('嵌套表在页内投影，仅返回规范状态、白名单日期与掩码，旧接口保留可选掩码', () => {
+  const {run, fields, heads, title} = loadGrid()
+  assert.deepEqual(run(), [{status:'待审批', date:'2096/2/29', masked:'••••42'}])
+  fields.push({id:'CUSZ_CRSL_SMTLS_ATTACHMENT$0', get innerText() { assert.fail('不应读取附件') }})
+  heads[0].innerText = '其他列'
+  Object.defineProperty(fields[0], 'innerText', {get() { assert.fail('不应读取编号') }})
+  assert.equal(run(), 'number_unsupported')
+  assert.deepEqual(run(false), [{status:'待审批', date:'2096/2/29'}])
+  title.innerText = '其他模块'
+  assert.equal(run(), 'mismatch')
+})
+
+test('编号、状态、日期的重复、冲突、缺失和不支持均有固定诊断，不返回字段内容', () => {
+  for (const [i, key] of ['number', 'status', 'date'].entries()) {
+    const {run, fields, heads} = loadGrid()
+    fields.push(fields[i])
+    assert.equal(run(), key + '_ambiguous')
+    fields.pop()
+    fields[i].ambiguous = true
+    assert.equal(run(), key + '_ambiguous')
+    fields[i].ambiguous = false
+    fields[i].hidden = true
+    assert.equal(run(), key + '_missing')
+    fields[i].hidden = false
+    fields[i].innerText = '  '
+    assert.equal(run(), key + '_missing')
+    fields[i].innerText = 'Unsupported'
+    assert.equal(run(), key + '_unsupported')
+    Object.defineProperty(fields[i], 'innerText', {get() { assert.fail('不得读取未核实的字段') }})
+    fields[i].childElementCount = 1
+    assert.equal(run(), key + '_unsupported')
+    fields[i].childElementCount = 0
+    heads[i].innerText = '其他列'
+    assert.equal(run(), key + '_unsupported')
+  }
+})
+
+test('缺失、冲突和不完整分页均不算空，零计数还须明确提示并排除占位行', () => {
+  const {run, pager, pagers, notices, grid, fields, node} = loadGrid()
+  for (const value of ['', '1/8', '2/2', '1/0', 'unknown']) {
+    pager.innerText = value
+    assert.equal(run(), 'pagination')
+  }
+  pager.innerText = '1/51'
+  assert.equal(run(), 'limit')
+  pager.innerText = '1-2/2'
+  assert.equal(run(), 'pagination')
+  pager.innerText = '1/1'
+  pagers.push(pager)
+  assert.equal(run(), 'pagination')
+  pagers.pop()
+  notices.push(node('无记录'))
+  assert.equal(run(), 'empty_unconfirmed')
+  pager.innerText = '0/0'
+  assert.equal(run(), 'empty_unconfirmed')
+  fields.length = 0
+  grid.rows[1].id = 'other'
+  assert.equal(run(), 'empty_unconfirmed')
+  grid.rows.pop()
+  assert.equal(run(), 'empty')
+  notices.length = 0
+  assert.equal(run(), 'empty_unconfirmed')
+  pagers.length = 0
+  assert.equal(run(), 'pagination')
 })
