@@ -49,6 +49,15 @@ class DashboardServer(ThreadingHTTPServer):
     def __init__(self, store, port=PORT):
         self.store = store
         self.build = build_id()
+        # A running server keeps one coherent release even during a source update.
+        self.assets = {}
+        for route, (file, mime) in STATIC.items():
+            if file.resolve() != file or file.parent not in (ROOT / "web", TEMPLATE.parent):
+                raise ValueError("网页资源路径异常")
+            download = file.name if file.parent == TEMPLATE.parent else None
+            self.assets[route] = (file.read_bytes(), mime, download)
+        if self.build != build_id():
+            raise RuntimeError("启动期间版本已更改，请重新启动")
         self.online = Online(store)
         super().__init__((HOST, port), Handler)
         self.authority = HOST if self.server_port == 80 else f"{HOST}:{self.server_port}"
@@ -156,12 +165,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def get(self):
         path, _, query = self.path.partition("?")
-        if path in STATIC:
-            file, mime = STATIC[path]
-            if file.resolve() != file:
-                return self.fail(404, "文件不存在")
-            download = file.name if file.parent == TEMPLATE.parent else None
-            return self.reply(200, file.read_bytes(), mime, download=download)
+        if path in self.server.assets:
+            raw, mime, download = self.server.assets[path]
+            return self.reply(200, raw, mime, download=download)
         if path == "/api/health" and not query:
             return self.respond(self.server.build)
         if path == "/api/history" and not query:

@@ -13,13 +13,18 @@ URL = "http://127.0.0.1:8716/"
 
 
 def build_id():
-    """Identify loaded server code, even if static assets have since changed."""
+    """Fingerprint the server, worker, web bundle and synthetic downloads."""
     digest = hashlib.sha256()
-    for file in [ROOT / "app.py", *sorted((ROOT / "dashboard").glob("*.py"))]:
+    files = [ROOT / "app.py", ROOT / "scripts" / "launch.py", ROOT / "scripts" / "browser_worker.py"]
+    for folder, patterns in [("dashboard", ("*.py",)), ("web", ("*.js", "*.css", "*.html")),
+                             ("fixtures", ("synthetic*.json", "synthetic*.csv"))]:
+        for pattern in patterns:
+            files.extend(sorted((ROOT / folder).glob(pattern)))
+    for file in files:
         if file.resolve() != file:
             raise ValueError("Unexpected application path.")
-        digest.update(file.name.encode())
-        digest.update(file.read_bytes())
+        digest.update(file.relative_to(ROOT).as_posix().encode())
+        digest.update(hashlib.sha256(file.read_bytes()).digest())
     return {"service": "sis-dashboard", "build": digest.hexdigest()[:16]}
 
 

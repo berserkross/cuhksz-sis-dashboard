@@ -188,11 +188,10 @@ class HttpTests(unittest.TestCase):
             ("/", "index.html", "text/html"), ("/app.js", "app.js", "text/javascript"),
             ("/planner.js", "planner.js", "text/javascript"), ("/style.css", "style.css", "text/css"),
         ]:
-            with self.subTest(route=route), patch.object(Path, "read_bytes", autospec=True,
-                                                       return_value=b"asset") as read:
+            expected = (app.ROOT / "web" / filename).read_bytes()
+            with self.subTest(route=route), patch.object(Path, "read_bytes", side_effect=AssertionError):
                 headers, raw = self.get(route)
-                read.assert_called_once_with(app.ROOT / "web" / filename)
-                self.assertEqual(raw, b"asset")
+                self.assertEqual(raw, expected)
                 self.assertEqual(headers.get_content_type(), mime)
                 csp = headers["Content-Security-Policy"].split("; ")
                 self.assertIn("default-src 'none'", csp)
@@ -253,9 +252,24 @@ class HttpTests(unittest.TestCase):
         with patch.object(self.store, "list", side_effect=sqlite3.DatabaseError("private detail")):
             result = self.get("/api/snapshots", 500)
             self.assertNotIn("private detail", result["error"])
-        with patch.object(Path, "read_bytes", side_effect=FileNotFoundError("private path")):
-            result = self.get("/app.js", 404)
+        with patch.object(self.store, "list", side_effect=FileNotFoundError("private path")):
+            result = self.get("/api/snapshots", 404)
             self.assertNotIn("private path", result["error"])
+
+    def test_server_rejects_drift_and_unlisted_assets(self):
+        with patch.object(app, "build_id", side_effect=[{}, {"build":"changed"}]):
+            with self.assertRaises(RuntimeError):
+                app.DashboardServer(self.store, port=0)
+        with patch.dict(app.STATIC, {"/unlisted": (app.ROOT / "app.py", "text/plain")}):
+            self.get("/unlisted", 404)
+            with self.assertRaises(ValueError):
+                app.DashboardServer(self.store, port=0)
+        original = Path.read_bytes
+        def changed(file):
+            return b"changed" if file == app.ROOT / "web/app.js" else original(file)
+        with patch.object(Path, "read_bytes", changed):
+            self.assertNotEqual(self.get("/api/health"), app.build_id())
+            self.assertNotEqual(self.get("/app.js")[1], b"changed")
 
 
 class CommandTests(unittest.TestCase):
