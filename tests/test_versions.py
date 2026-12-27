@@ -158,6 +158,44 @@ class Versions(unittest.TestCase):
         self.assertEqual(len(self.s.list()), 1)
         self.intact()
 
+    def test_reject_tampering_with_unchanged_counts_before_activation(self):
+        archive = self.s.install(candidate(extra_course(example())), mode="archive")["id"]
+        for table, update in (("meeting", "body='{}'"), ("pairing", "body='{}'"),
+                              ("section", "body=json_set(body,'$.number','8888')"),
+                              ("offering", "body='{}'"), ("snapshot_meta", "filters='null'")):
+            with self.subTest(table=table):
+                db = self.s.conn
+                rows = db.execute(f"SELECT rowid,* FROM {table} WHERE snapshot_id=?", (archive,)).fetchall()
+                self.assertTrue(rows)
+                before = self.s.history()
+                with db:
+                    db.execute(f"UPDATE {table} SET {update} WHERE snapshot_id=?", (archive,))
+                try:
+                    with self.assertRaises(ValueError):
+                        self.s.activate(archive, expected=self.sid)
+                    with self.assertRaises(ValueError):
+                        maintenance.check(db)
+                    self.assertEqual(self.s.history(), before)
+                    self.intact()
+                finally:
+                    with db:
+                        db.executemany(f"INSERT OR REPLACE INTO {table} VALUES("
+                                       + ",".join("?" for _ in rows[0][1:]) + ")",
+                                       (r[1:] for r in rows))
+        self.assertEqual(maintenance.check(self.s.conn)[0], 2)
+
+    def test_restore_checks_earlier_activation_chain_and_merge_provenance(self):
+        full = self.s.install(candidate(extra_course(example())))["id"]
+        with self.s.conn:
+            self.s.conn.execute("UPDATE activation SET previous_id=NULL WHERE snapshot_id=?", (full,))
+        with self.assertRaises(ValueError):
+            maintenance.check(self.s.conn)
+        with self.s.conn:
+            self.s.conn.execute("UPDATE activation SET previous_id=? WHERE snapshot_id=?", (self.sid, full))
+            self.s.conn.execute("UPDATE snapshot_meta SET parent_id=? WHERE snapshot_id=?", (full, self.sid))
+        with self.assertRaises(ValueError):
+            maintenance.check(self.s.conn)
+
     def test_upgrade_and_unknown_schema_protection(self):
         other = MemoryStore()
         self.addCleanup(other.conn.close)

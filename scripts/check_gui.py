@@ -9,6 +9,7 @@ from contextlib import contextmanager
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 import app
+from scripts.check_support import fresh_directory
 
 
 @contextmanager
@@ -252,10 +253,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path, help="A new subdirectory of project tmp")
     args = parser.parse_args()
-    work = args.output.resolve()
-    if not work.is_relative_to(ROOT / "tmp") or work == ROOT / "tmp":
+    try:
+        work = fresh_directory(args.output)
+    except (OSError, ValueError):
         parser.error("Choose a new directory below project tmp")
-    work.mkdir(parents=True, exist_ok=False)
     for name in ("TEMP", "TMP", "TMPDIR"):
         os.environ[name] = str(work)
     from playwright.sync_api import sync_playwright

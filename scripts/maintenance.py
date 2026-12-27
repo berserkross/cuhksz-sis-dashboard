@@ -2,18 +2,21 @@
 import argparse
 import hashlib
 import json
+import os
 import re
 import sqlite3
 import sys
 from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
+from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parents[1]
 if __name__ == "__main__":
     sys.path.insert(0, str(ROOT))
 
 from dashboard.plan_service import validate as validate_options
+from dashboard.versions import verified_rows
 
 LOCAL = ROOT / "local"
 ACTIVE = LOCAL / "dashboard.sqlite3"
@@ -34,44 +37,22 @@ def check(db):
     terms = {}
     for sid, term, total, courses in db.execute("SELECT id,term,total,courses FROM snapshot"):
         terms[sid] = term
-        codes = set()
-        meetings = set()
-        pairings = set()
-        seen = 0
-        for number, body in db.execute("SELECT number,body FROM section WHERE snapshot_id=?", (sid,)):
-            r = json.loads(body)
-            if r["number"] != number:
-                raise ValueError("Section number mismatch")
-            codes.add(r["code"])
-            meetings.update((number, pos) for pos in range(len(r.get("meetings", []))))
-            if r.get("pairing") is not None:
-                pairings.add(number)
-            known.add((term, r["code"] + "/" + number))
-            seen += 1
-        if seen != total or len(codes) != courses:
-            raise ValueError("Snapshot totals mismatch")
-        if version == 2:
-            meta = db.execute("SELECT subjects,filters,warnings FROM snapshot_meta WHERE snapshot_id=?",
-                              (sid,)).fetchone()
-            if (not meta or not isinstance(json.loads(meta[0]), list)
-                    or not isinstance(json.loads(meta[1]), dict) or not isinstance(json.loads(meta[2]), list)):
-                raise ValueError("Invalid snapshot scope")
-            actual = {c for c, body in db.execute(
-                "SELECT code,body FROM offering WHERE snapshot_id=?", (sid,)) if isinstance(json.loads(body), dict)}
-            if (codes != actual or meetings != set(db.execute(
-                    "SELECT number,position FROM meeting WHERE snapshot_id=?", (sid,)))
-                    or pairings != {n for n, in db.execute(
-                        "SELECT number FROM pairing WHERE snapshot_id=?", (sid,))}):
-                raise ValueError("Snapshot details mismatch")
+        rows = verified_rows(db, sid, total, courses, detailed=version == 2)
+        known.update((term, row["code"] + "/" + row["number"]) for row in rows)
         count += 1
-        sections += seen
+        sections += len(rows)
     if version == 2:
         active = dict(db.execute("SELECT term,snapshot_id FROM active_snapshot"))
         if set(active) != set(terms.values()) or any(terms.get(i) != t for t, i in active.items()):
             raise ValueError("Active snapshot mismatch")
-        for term, previous, dest in db.execute("SELECT term,previous_id,snapshot_id FROM activation"):
-            if terms.get(dest) != term or (previous is not None and terms.get(previous) != term):
-                raise ValueError("Activation term mismatch")
+        last = {}
+        for term, previous, dest in db.execute(
+                "SELECT term,previous_id,snapshot_id FROM activation ORDER BY id"):
+            if terms.get(dest) != term or previous != last.get(term):
+                raise ValueError("Broken activation chain")
+            last[term] = dest
+        if active != last:
+            raise ValueError("Activation log mismatch")
     if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='catalog_entry'").fetchone():
         for demo, code, fingerprint, raw, checked, source in db.execute(
                 "SELECT synthetic,code,fingerprint,body,checked_at,source FROM catalog_entry"):
@@ -102,41 +83,66 @@ def check(db):
     return count, sections, plans
 
 
+def _ensure_new(destination):
+    for suffix in ("", "-wal", "-shm", "-journal"):
+        if os.path.lexists(str(destination) + suffix):
+            raise FileExistsError("Destination already exists or has SQLite sidecars")
+
+
+def _publish(staging, destination):
+    # Both operations fail atomically if another process created the final name.
+    _ensure_new(destination)
+    if os.name == "nt":
+        staging.rename(destination)
+    else:
+        os.link(staging, destination)
+        staging.unlink()
+
+
 def verify(path, destination=None):
+    if path.is_symlink() or path.resolve() != path.absolute():
+        raise ValueError("Expected a regular database path")
     with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as source:
         source.execute("BEGIN")
         summary = check(source)
         if destination is not None:
+            if destination.resolve() != destination.absolute():
+                raise ValueError("Unexpected destination path")
             destination.parent.mkdir(parents=True, exist_ok=True)
-            with destination.open("xb"):
+            _ensure_new(destination)
+            # A crash can leave an isolated partial copy, never a half-written active file.
+            staging = destination.with_name(f".{destination.name}.{uuid4().hex}.partial")
+            with staging.open("xb"):
                 pass
-            with closing(sqlite3.connect(destination)) as target:
+            with closing(sqlite3.connect(staging)) as target:
                 source.backup(target)
                 if check(target) != summary:
                     raise ValueError("Backup mismatch")
+            _publish(staging, destination)
         return summary
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["check", "backup", "restore"])
+    parser.add_argument("action", choices=["check", "backup", "verify", "restore"])
     parser.add_argument("filename", nargs="?")
     args = parser.parse_args()
     source, target = ACTIVE, None
-    if args.action == "restore":
+    if args.action in ("restore", "verify"):
         if not re.fullmatch(r"backup-[0-9]{8}-[0-9]{6}\.sqlite3", args.filename or ""):
             parser.error("Provide the backup file name only")
-        source, target = LOCAL / "backups" / args.filename, ACTIVE
-        if source.is_symlink() or any(LOCAL.glob("dashboard.sqlite3*")):
+        source = LOCAL / "backups" / args.filename
+        target = ACTIVE if args.action == "restore" else None
+        if target is not None and any(LOCAL.glob("dashboard.sqlite3*")):
             parser.error("Close the service and move the active database and sidecars to safety first")
     elif args.filename:
-        parser.error("Only restore takes a filename")
+        parser.error("Only restore and verify take a filename")
     elif args.action == "backup":
         name = datetime.now(timezone.utc).strftime("backup-%Y%m%d-%H%M%S.sqlite3")
         target = LOCAL / "backups" / name
     try:
         summary = verify(source, target)
-    except (OSError, sqlite3.Error, ValueError, KeyError, TypeError):
+    except (OSError, sqlite3.Error, ValueError, KeyError, TypeError, RecursionError, OverflowError):
         parser.exit(1, "Check failed. Preserve the source. Do not use a partial destination.\n")
     print("Verified snapshots=%d sections=%d plans=%d" % summary)
     if target:

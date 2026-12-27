@@ -368,10 +368,69 @@ def install(db, snap, mode, expected):
     db.executemany("INSERT INTO section VALUES(?,?,?)",
                    ((sid, row["number"], pack(row)) for row in snap["rows"]))
     _insert_details(db, sid, snap)
+    verified_rows(db, sid, len(snap["rows"]), len(snap["courses"]))
     active = mode in ("merge", "first_read") or (mode == "version" and view["auto_activate"])
     if active:
         _switch(db, term, sid, base, mode)
     return dict(id=sid, term=term, active=active, duplicate=False)
+
+
+def verified_rows(db, sid, total, courses, *, detailed=True):
+    """Check stored row identities and the separate copies used for scheduling."""
+    error = "快照校验未通过，已保留当前版本"
+    rows = []
+    codes = set()
+    meetings, pairings = {}, {}
+    try:
+        for number, raw in db.execute("SELECT number,body FROM section WHERE snapshot_id=?", (sid,)):
+            row = json.loads(raw)
+            if (not isinstance(row, dict) or row.get("number") != number
+                    or not re.fullmatch("[0-9]{1,7}", number)
+                    or not re.fullmatch("[A-Z]{2,10}[0-9]{3,6}[A-Z]{0,3}", row["code"])):
+                raise ValueError(error)
+            slots = row.get("meetings", [])
+            if not isinstance(slots, list) or any(not isinstance(m, dict) for m in slots):
+                raise ValueError(error)
+            for i, slot in enumerate(slots):
+                meetings[number, i] = pack(slot)
+            if row.get("pairing") is not None:
+                pairings[number] = pack(row["pairing"])
+            rows.append(row)
+            codes.add(row["code"])
+        if not rows or len(rows) != total or len(codes) != courses:
+            raise ValueError(error)
+        if not detailed:
+            return rows
+
+        meta = db.execute("""SELECT subjects,filters,warnings,scope,parent_id FROM snapshot_meta
+                             WHERE snapshot_id=?""", (sid,)).fetchone()
+        if (not meta or not isinstance(json.loads(meta[0]), list)
+                or not isinstance(json.loads(meta[1]), dict) or not isinstance(json.loads(meta[2]), list)
+                or (meta[3] == "merged") != (meta[4] is not None)):
+            raise ValueError(error)
+        if meta[4] is not None and (meta[4] >= sid or not db.execute(
+                "SELECT 1 FROM snapshot a JOIN snapshot b ON a.term=b.term WHERE a.id=? AND b.id=?",
+                (sid, meta[4])).fetchone()):
+            raise ValueError(error)
+        offered = set()
+        for code, raw in db.execute("SELECT code,body FROM offering WHERE snapshot_id=?", (sid,)):
+            info = json.loads(raw)
+            if (not isinstance(info, dict) or not isinstance(info.get("display_code"), str)
+                    or "".join(info["display_code"].upper().split()) != code):
+                raise ValueError(error)
+            offered.add(code)
+        if codes != offered or pairings != dict(db.execute(
+                "SELECT number,body FROM pairing WHERE snapshot_id=?", (sid,))):
+            raise ValueError(error)
+        for number, pos, raw in db.execute(
+                "SELECT number,position,body FROM meeting WHERE snapshot_id=?", (sid,)):
+            if meetings.pop((number, pos)) != raw:
+                raise ValueError(error)
+        if meetings:
+            raise ValueError(error)
+    except (KeyError, ValueError, TypeError, RecursionError, OverflowError):
+        raise ValueError(error) from None
+    return rows
 
 
 def activate(db, sid, expected):
@@ -384,12 +443,7 @@ def activate(db, sid, expected):
     term, count, courses, old = row
     if type(expected) is not int or expected != old:
         raise RuntimeError("当前版本已变化，请刷新后重试")
-    rows = read_rows(db, sid)
-    if (not rows or len(rows) != count or len({r["number"] for r in rows}) != count
-            or {r["code"] for r in rows} != {c for c, in db.execute(
-                "SELECT code FROM offering WHERE snapshot_id=?", (sid,))}
-            or len({r["code"] for r in rows}) != courses):
-        raise ValueError("快照校验未通过，已保留当前版本")
+    verified_rows(db, sid, count, courses)
     if sid != old:
         _switch(db, term, sid, old, "restore")
     return dict(id=sid, term=term, previous=old)
