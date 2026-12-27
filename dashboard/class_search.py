@@ -6,6 +6,7 @@ Only rendered search controls, course fields and specific notices are inspected.
 
 import json
 import re
+from urllib.parse import urljoin, urlsplit
 from datetime import datetime, timezone
 
 from .importers import parse_json
@@ -54,7 +55,11 @@ def _ids(*names, tag=""):
     return ", ".join(f'{tag}[id="{n}"]:visible, {tag}[id^="{n}$"]:visible' for n in names)
 
 
-_TERM = _ids("CLASS_SRCH_WRK2_STRM")
+def _buttons(*names):
+    return ", ".join(_ids(*names, tag=t) for t in ("a", "input", "button"))
+
+
+_TERM = _ids("CLASS_SRCH_WRK2_STRM", tag="select")
 _SUBJECT = _ids("SSR_CLSRCH_WRK_SUBJECT", "SSR_CLSRCH_WRK_SUBJECT_SRCH")
 _CATALOG = _ids("SSR_CLSRCH_WRK_CATALOG_NBR")
 _CAREER = _ids("SSR_CLSRCH_WRK_ACAD_CAREER")
@@ -83,15 +88,15 @@ _ROW = ('xpath=ancestor::tr[.//*[starts-with(@id,"MTG_CLASS_NBR") or '
         'starts-with(@id,"MTG_CLASSNAME") or '
         'starts-with(@id,"DERIVED_CLSRCH_SSR_CLASSNAME_LONG")]][1]')
 _DETAIL = _ids("SSR_CLS_DTL_WRK_CLASS_NBR")
-_SEARCH = (_ids("CLASS_SRCH_WRK2_SSR_PB_CLASS_SRCH"), {"search", "搜索", "查询", "查找"})
-_MODIFY = (_ids("CLASS_SRCH_WRK2_SSR_PB_MODIFY"),
+_SEARCH = (_buttons("CLASS_SRCH_WRK2_SSR_PB_CLASS_SRCH"), {"search", "搜索", "查询", "查找"})
+_MODIFY = (_buttons("CLASS_SRCH_WRK2_SSR_PB_MODIFY"),
            {"modify search", "修改搜索", "修改查询", "修改搜索条件", "修改查询条件"})
 _VIEW = ('a[id*="$hviewall"]:visible',
-         {"view all", "查看全部", "显示全部", "查看所有", "全部显示"})
-_BACK = (_ids("CLASS_SRCH_WRK2_SSR_PB_BACK", "SSR_CLS_DTL_WRK_SSR_PB_BACK",
+         {"view all", "查看全部", "显示全部", "查看所有", "查看所有区段", "全部显示"})
+_BACK = (_buttons("CLASS_SRCH_WRK2_SSR_PB_BACK", "SSR_CLS_DTL_WRK_SSR_PB_BACK",
               "CLASS_SRCH_WRK2_SSR_PB_RETURN"),
          {"return to search results", "back to search results", "返回搜索结果", "返回查询结果",
-          "返回到搜索结果", "返回到查询结果"})
+          "查看搜索结果", "查看查询结果", "返回到搜索结果", "返回到查询结果"})
 
 
 def _one(root, selector, *, required=True):
@@ -147,11 +152,15 @@ def _ready(page, marker, *, previous=None):
 
 def _control(root, action, *, required=True):
     selector, captions = action
+    if action in (_MODIFY, _BACK) and root.locator(selector).count() > 1:
+        # Some components repeat the same back/modify link at the bottom.
+        suffix = "MODIFY" if action == _MODIFY else "BACK"
+        selector = f'a[id="CLASS_SRCH_WRK2_SSR_PB_{suffix}"]:visible'
     node = _one(root, selector, required=required)
     if node is not None:
         key = node.get_attribute("id", timeout=_TIMEOUT) or ""
         if action == _VIEW:
-            valid = re.fullmatch(r"SSR_CLSRSLT_WRK_[A-Z0-9_]+\$hviewall(?:\$[0-9]+)?", key)
+            valid = re.fullmatch(r"(?:SSR_CLSRSLT_WRK_[A-Z0-9_]+|\$ICField[0-9]+)\$hviewall(?:\$[0-9]+)?", key)
         else:
             valid = re.fullmatch(r"[A-Z0-9_]+(?:\$[0-9]+)?", key)
         caption = _text(node) or node.get_attribute("value", timeout=_TIMEOUT) or ""
@@ -170,12 +179,15 @@ def _select(root, selector, value):
     enabled = ":not([hidden]):not([disabled])"
     if selector == _EXACT:
         option = control.locator("option" + enabled).filter(
-            has_text=re.compile(r"^\s*(?:is exactly|等于|完全匹配|精确匹配|正好是|=)\s*$", re.I))
+            has_text=re.compile(r"^\s*(?:is exactly|等于|完全相等|完全匹配|精确匹配|正好是|=)\s*$", re.I))
     elif selector == _CAREER and not value:
         option = control.locator("option" + enabled).filter(
             has_text=re.compile(r"^\s*(?:" + "|".join(sorted(_ALL)) + r")\s*$", re.I))
     else:
         option = control.locator(f'option[value="{value}"]' + enabled)
+        if selector == _CAREER and value == "UGRD" and not option.count():
+            option = control.locator('option[value="UG"]' + enabled).filter(
+                has_text=re.compile(r"^\s*(?:Undergraduate|本科生?)\s*$", re.I))
         if selector == _CAREER and not option.count():
             option = control.locator("option" + enabled).filter(
                 has_text=re.compile(r"^\s*" + re.escape(value) + r"\s*$", re.I))
@@ -189,8 +201,53 @@ def _select(root, selector, value):
     return raw, label
 
 
+_PORTAL = re.compile(r"^/psp/[a-zA-Z0-9_-]{1,40}/EMPLOYEE/HRMS/c/SA_LEARNER_SERVICES\.CLASS_SEARCH\.GBL$")
+_PORTAL_LABEL = re.compile(r"^(?:课程搜索|开课查询|Class Search|Search for Classes)$", re.I)
+
+
+def _entry_link(base, href):
+    try:
+        host = urlsplit(base)
+        link = urlsplit(urljoin(base, href))
+        return (host.scheme == link.scheme == "https" and host.netloc == link.netloc
+                and host.netloc.lower() in ("sis.cuhk.edu.cn", "sis.cuhk.edu.cn:443")
+                and not host.path.lower().startswith("/sso/")
+                and bool(_PORTAL.fullmatch(link.path)))
+    except (TypeError, ValueError):
+        return False
+
+
+def _enter_search(page):
+    """Open only the validated, visible Class Search link of the top-level portal."""
+    if not getattr(page, "url", ""):
+        raise ClassSearchError("navigate")
+    links = page.locator('a[href*="SA_LEARNER_SERVICES.CLASS_SEARCH.GBL"]:visible').filter(
+        has_text=_PORTAL_LABEL)
+    if links.count() != 1:
+        raise ClassSearchError("navigate")
+    link = links
+    base = page.url
+    if (not _PORTAL_LABEL.fullmatch(_text(link))
+            or not _entry_link(base, link.get_attribute("href", timeout=_TIMEOUT))
+            or link.get_attribute("target", timeout=_TIMEOUT) not in (None, "", "_parent", "_self")
+            or any(link.get_attribute(k, timeout=_TIMEOUT) is not None for k in ("download", "onclick"))):
+        raise ClassSearchError("navigate")
+    link.click(timeout=_TIMEOUT)
+    page.locator(_FRAME + ", " + _TERM).first.wait_for(state="visible", timeout=_TIMEOUT)
+    if urlsplit(page.url).netloc != urlsplit(base).netloc or urlsplit(page.url).scheme != "https":
+        raise ClassSearchError("login")
+    for frame in page.frames:
+        if frame.name == "TargetContent":
+            frame.locator(_TERM).first.wait_for(state="visible", timeout=_TIMEOUT)
+            if urlsplit(frame.url).netloc != urlsplit(base).netloc or urlsplit(frame.url).scheme != "https":
+                raise ClassSearchError("login")
+    return _ready(page, _TERM)
+
+
 def _form(page, term, subject, catalog, career):
     root = _root(page)
+    if root is page and not root.locator(_TERM).count() and not root.locator(_KEY).count():
+        root = _enter_search(page)
     if not root.locator(_TERM).count():
         if not root.locator(_KEY).count() or not root.locator(_MODIFY[0]).count():
             raise ClassSearchError("navigate")
@@ -444,9 +501,37 @@ _STATUS = {"open": "open", "开放": "open", "可选": "open",
            "候补": "waitlist", "等候名单": "waitlist", "unknown": "unknown", "未知": "unknown"}
 
 
+def _component_rows(root, clock):
+    """Join a stacked component only within its own group and numeric grid index."""
+    clock_id = clock.get_attribute("id", timeout=_TIMEOUT) or ""
+    match = re.fullmatch(r"MTG_DAYTIME\$([0-9]+)", clock_id)
+    if not match:
+        return _one(clock, _ROW)
+    index = match[1]
+    anchor_id = "DERIVED_CLSRCH_SSR_CLASSNAME_LONG$" + index
+    links = root.locator(f'a[id="{anchor_id}"]:visible')
+    if links.count() == 0:
+        return _one(clock, _ROW)
+    header = _one(_one(root, f'a[id="{anchor_id}"]:visible'), "xpath=ancestor::tr[1]")
+    if header.locator(_TIME).count():
+        return _one(clock, _ROW)
+    # Class Search can use separate header, status and meeting rows, with
+    # optional rows in between. Never combine siblings across class headers.
+    status = _one(header, "xpath=following-sibling::tr[1]")
+    timing = _one(header, 'xpath=following-sibling::tr[.//*[starts-with(@id,"MTG_DAYTIME") '
+                  'or starts-with(@id,"DERIVED_CLSRCH_SSR_CLASSNAME_LONG")]][1]')
+    if timing.locator(_NAME_LINK).count() or _one(timing, _TIME).get_attribute("id") != clock_id:
+        raise ClassSearchError("mismatch")
+    for selector in (_ROOM, _TEACHER, _DATES):
+        if not (_one(timing, selector).get_attribute("id") or "").endswith("$" + index):
+            raise ClassSearchError("mismatch")
+    return header.or_(status).or_(timing)
+
+
 def _row(root, index):
-    row = _one(root.locator(_TIME).nth(index), _ROW)
-    names = _texts(row, _NAME) or _texts(row, _LONG)
+    clock = root.locator(_TIME).nth(index)
+    row = _component_rows(root, clock)
+    names = _texts(row, _NAME) or _texts(row, _NAME_LINK) or _texts(row, _LONG)
     if len(names) != 1 or not names[0]:
         raise ClassSearchError("partial")
     match = _SECTION.fullmatch(names[0]) or _SECTION.fullmatch(names[0].splitlines()[0].strip())
@@ -533,8 +618,10 @@ def _details(page, root, query, course, sections, links):
                 raise ClassSearchError("partial")
             value = _text(node)
             if key == "units":
-                if not re.fullmatch(r"[0-9]{1,2}(?:\.[0-9]+)?", value):
+                units = re.fullmatch(r"([0-9]{1,2}(?:\.[0-9]+)?)\s*(?:units?|credits?|学分)?", value, re.I)
+                if not units:
                     raise ClassSearchError("schema")
+                value = units[1]
                 if "units" in course and float(course["units"]) != float(value):
                     raise ClassSearchError("mismatch")
                 course[key] = value

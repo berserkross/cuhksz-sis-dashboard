@@ -547,11 +547,22 @@ class ClassSearchTests(unittest.TestCase):
 
 
 class ScheduleTests(unittest.TestCase):
+    def test_portal_link_must_be_the_exact_component_and_origin(self):
+        base = "https://sis.cuhk.edu.cn/psp/mock/EMPLOYEE/HRMS/s/home"
+        target = "/psp/mock/EMPLOYEE/HRMS/c/SA_LEARNER_SERVICES.CLASS_SEARCH.GBL"
+        self.assertTrue(search._entry_link(base, target))
+        self.assertTrue(search._entry_link(base, "https://sis.cuhk.edu.cn" + target + "?language=zh"))
+        for bad in ("http://sis.cuhk.edu.cn" + target, "//other.invalid" + target,
+                    target.replace("CLASS_SEARCH", "PREVIEW"), target + "/else",
+                    "https://sis.cuhk.edu.cn@other.invalid" + target):
+            self.assertFalse(search._entry_link(base, bad))
+
     def test_clock_and_weekdays(self):
         for text, days, start, end in (
             ("TuTh 12:00AM - 1:05AM", [2, 4], 0, 65),
             ("周六、周日 上午11:30 - 下午12:15", [6, 7], 690, 735),
             ("星期一三五 08:05–09:25", [1, 3, 5], 485, 565),
+            ("星期三星期五 08:05 - 09:25", [3, 5], 485, 565),
             ("Sat/Sun 12:00PM - 01:00PM", [6, 7], 720, 780),
             ("周二 1:00下午 至 2:00下午", [2], 780, 840),
         ):

@@ -112,6 +112,74 @@ def verify_catalog(browser):
         context.close()
 
 
+def stacked_fixture():
+    # Synthetic translation and split grid with repeated controls and indexed wrappers.
+    mock = MOCK.replace('<select id="CLASS_SRCH_WRK2_STRM">',
+                        '<label id="CLASS_SRCH_WRK2_STRM$9$_LBL">学期</label>'
+                        '<select id="CLASS_SRCH_WRK2_STRM$9$">')
+    mock = mock.replace('<input id="SSR_CLSRCH_WRK_CATALOG_NBR$1">',
+                        '<select id="SSR_CLSRCH_WRK_SSR_EXACT_MATCH1$1">'
+                        '<option value="C">包含</option><option value="E">完全相等</option></select>'
+                        '<input id="SSR_CLSRCH_WRK_CATALOG_NBR$1">')
+    mock = mock.replace('value="UGRD">本科', 'value="UG">Undergraduate')
+    mock = mock.replace('<button id="CLASS_SRCH_WRK2_SSR_PB_CLASS_SRCH"',
+                        '<span id="CLASS_SRCH_WRK2_SSR_PB_CLASS_SRCH$span">'
+                        '<a id="CLASS_SRCH_WRK2_SSR_PB_CLASS_SRCH" href="#"')
+    mock = mock.replace('>查询</button>', '>搜索</a></span>')
+    mock = mock.replace('SSR_CLSRSLT_WRK_GROUPBOX3$hviewall$0', '$ICField701$hviewall$0')
+    mock = mock.replace('查看全部', '查看所有区段').replace('UNITS_RANGE">3<', 'UNITS_RANGE">3 units<')
+    mock = mock.replace('<button id="SSR_CLS_DTL_WRK_SSR_PB_BACK" onclick="results(true)">返回查询结果</button>',
+                        '<a id="CLASS_SRCH_WRK2_SSR_PB_BACK" onclick="results(false)">查看搜索结果</a>'
+                        '<a id="CLASS_SRCH_WRK2_SSR_PB_BACK$85$">查看搜索结果</a>')
+    mock = mock.replace('<button id="CLASS_SRCH_WRK2_SSR_PB_MODIFY" onclick="displayForm()">修改查询</button>',
+                        '<a id="CLASS_SRCH_WRK2_SSR_PB_MODIFY" onclick="displayForm()">修改搜索</a>'
+                        '<a id="CLASS_SRCH_WRK2_SSR_PB_MODIFY$81$">修改搜索</a>')
+    return mock[:mock.index("function line")] + """
+function line(i) {
+  return `<tr><td><span id="DERIVED_CLSRCH_SSR_CLASSNAME_LONG$span$${i}">
+    <a href="#" id="DERIVED_CLSRCH_SSR_CLASSNAME_LONG$${i}" onclick="detail(${i});return false">${i?'T01-TUT':'L01-LEC'}(000${i+1})</a></span></td></tr>
+    <tr><td><img width="15" height="15" alt="开放"></td></tr>
+    <tr><td>Test</td></tr>
+    <tr><td><table><tr><td id="MTG_DAYTIME$${i}">${i?'星期三 11:30 - 12:20':'星期一星期四 09:00 - 10:20'}</td>
+    <td id="MTG_ROOM$${i}">Lab ${i+1}</td><td id="MTG_INSTR$${i}">示例教师</td>
+    <td id="MTG_TOPIC$${i}">2030/01/07 - 2030/04/28</td></tr></table></td></tr>`
+}
+""" + mock[mock.index("function results"):]
+
+
+def verify_portal(browser):
+    context = browser.new_context(offline=True, service_workers="block", accept_downloads=False)
+    path = "/psp/mock/EMPLOYEE/HRMS/c/SA_LEARNER_SERVICES.CLASS_SEARCH.GBL"
+    home = '<a href="' + path + '" target="_parent">课程搜索</a>'
+    def route(r):
+        if r.request.url.endswith(path):
+            html = '<iframe name="TargetContent" src="/psp/mock/form" width="900" height="600"></iframe>'
+        elif r.request.url.endswith("/psp/mock/form"):
+            html = stacked_fixture()
+        else:
+            html = home
+        r.fulfill(content_type="text/html; charset=utf-8", body=html)
+    context.route("**/*", route)
+    try:
+        page = context.new_page()
+        page.goto("https://sis.cuhk.edu.cn/psp/mock/landing")
+        doc = search_classes(page, "0102", "PAP1001H")
+        assert [s["class_number"] for s in doc["offerings"][0]["sections"]] == ["0001", "0002"]
+        assert doc["offerings"][0]["course"]["units"] == "3"
+        frame = page.frame(name="TargetContent")
+        frame.locator('[id="MTG_ROOM$1"]').evaluate("n=>n.id='MTG_ROOM$8'")
+        from dashboard import class_search as search
+        try:
+            search._sections(frame, 2)
+        except ClassSearchError:
+            pass
+        else:
+            raise AssertionError("Accepted a cross-section meeting")
+        print("PASS: portal, indexed controls, split grid, return pagination and mixed IDs")
+    finally:
+        context.close()
+
+
 def verify_classes(browser):
     context = browser.new_context(offline=True, service_workers="block", accept_downloads=False)
     context.route("**/*", lambda route: route.abort())
@@ -153,6 +221,7 @@ if __name__ == "__main__":
         try:
             verify_manual_navigation(chrome)
             verify_classes(chrome)
+            verify_portal(chrome)
             verify_catalog(chrome)
         finally:
             chrome.close()

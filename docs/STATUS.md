@@ -9,6 +9,7 @@
 | 02:45 | 在独立系统 Chrome 上用 `scripts/check_connector.py` 验证离线查询。单课适配器与显式增量同步已接线。下一步适配目录与个人中心，实机验收单独记录。 |
 | 02:54 | `python -B -m unittest discover -s tests` 145 项通过。`scripts/check_gui.py` 与 `scripts/check_connector.py` 在系统 Chrome 验证目录和开课。`scripts/maintenance.py backup` 通过。下一步接入排课偏好、配对及方案对比。 |
 | 02:58 | `python -B scripts/check_connector.py` 的三组离线 Chrome 测试通过。已运行的旧连接保持隔离，更新连接需要重新启动专用窗口。 |
+| 03:09 | `python -B scripts/check_connector.py` 通过跳转、单课、分行结构、目录四组 Chrome 测试。真实单课及内存回滚通过。下一步核对目录入口、完成排课与个人中心。 |
 
 ## 历史记录 · Phase 0.5 暂停与恢复
 
