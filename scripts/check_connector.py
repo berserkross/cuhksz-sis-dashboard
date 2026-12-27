@@ -87,14 +87,94 @@ def verify_manual_navigation(browser):
         window.context.close()
 
 
-def verify_catalog(browser):
+CATALOG_GRID = """
+<!doctype html><meta charset="utf-8"><h1>浏览目录</h1>
+<span id="DERIVED_SSS_BCC_SSR_ALPHANUM_P$span"><a href="#"
+ id="DERIVED_SSS_BCC_SSR_ALPHANUM_P" onclick="showGroup();return false">P</a></span>
+<div id="group"></div><span class="PSGRIDCOUNTER">1/1</span>
+<script>
+function showGroup(){
+ document.getElementById("group").innerHTML = `
+ <table id="ACE_DERIVED_SSS_BCC_GROUP_BOX_1$2">
+ <tr><td>PAP - Paper</td></tr><tr><td>
+ <a href="#" id="DERIVED_SSS_BCC_SSR_EXPAND_COLLAPS$2" onclick="expandGroup();return false">
+ <img alt="展开/折叠" width="12" height="12"></a></td></tr>
+ <tr><td id="grid"></td></tr></table>`
+}
+function expandGroup(){
+ document.getElementById("grid").innerHTML = `
+ <table><tr><td><span id="CRSE_NBR$span$5">1001H</span></td>
+ <td><span id="CRSE_TITLE$span$5"><a href="#" id="CRSE_TITLE$5"
+ onclick="viewEntry();return false">Paper Art</a></span></td></tr></table>`
+}
+function viewEntry(){
+ document.body.innerHTML = `
+ <h1 id="DERIVED_CRSECAT_DESCR200">PAP 1001H - Paper Art</h1>
+ <span id="DERIVED_CRSECAT_UNITS_RANGE$0">3.00</span>
+ <span id="SSR_CRSE_OFF_VW_DESCRLONG$0">Folded shapes</span>
+ <span id="DERIVED_CRSECAT_DESCR254A$0">Workshop</span>
+ <span id="CUSZ_SAA_DVW_SSR_RSLT_OUTCOME$span">
+ <a href="#" id="CUSZ_SAA_DVW_SSR_RSLT_OUTCOME" onclick="document.body.textContent='forbidden'">view course outline</a></span>`
+}
+</script>
+"""
+
+
+def verify_catalog_navigation(browser):
     context = browser.new_context(offline=True, service_workers="block", accept_downloads=False)
-    context.route("**/*", lambda route: route.abort())
+    origin = "https://sis.cuhk.edu.cn"
+    prefix = "/psp/mock/EMPLOYEE/HRMS/"
+    folder = prefix + "s/WEBLIB_PTPP_SC.HOMEPAGE.FieldFormula.IScript_AppHP"
+    browse = prefix + "c/ESTABLISH_COURSES.SSS_BROWSE_CATLG.GBL"
+    pages = {
+        "/psp/mock/menu": '<a href="' + folder + '?a">课程管理</a>',
+        folder + "?a": '<a href="' + folder + '?b">课程目录</a>',
+        folder + "?b": '<a target="_parent" href="' + browse + '">浏览目录</a>',
+        browse: '<iframe name="TargetContent" width="1000" height="500" src="/psp/mock/grid"></iframe>',
+        "/psp/mock/grid": CATALOG_GRID,
+    }
+
+    def respond(route):
+        url = route.request.url
+        if url.startswith(origin) and url[len(origin):] in pages:
+            route.fulfill(content_type="text/html; charset=utf-8", body=pages[url[len(origin):]])
+        else:
+            route.abort()
+
+    context.route("**/*", respond)
     try:
         page = context.new_page()
-        page.set_content('<iframe name="TargetContent" width="1000" height="500"></iframe>')
-        target = page.frame(name="TargetContent")
-        target.set_content(CATALOG)
+        page.goto(origin + "/psp/mock/menu")
+        entries = read_catalog(page, "PAP1001H")
+        assert len(entries) == 1 and entries[0]["outline"] == "available"
+        assert entries[0]["description"] == "Folded shapes" and entries[0]["requirements"] == "Workshop"
+        assert page.frame(name="TargetContent").get_by_text("view course outline").is_visible()
+        print("PASS: catalog folders, letter link, nested group and visible outline entry only")
+    finally:
+        context.close()
+
+
+def synthetic_frame(context, markup):
+    """Serve the two known documents entirely inside the offline context."""
+    base = "https://sis.cuhk.edu.cn/psp/mock/"
+    pages = {base: '<iframe name="TargetContent" src="view" width="1000" height="500"></iframe>',
+             base + "view": markup}
+    def respond(route):
+        body = pages.get(route.request.url)
+        if body is None:
+            route.abort()
+        else:
+            route.fulfill(content_type="text/html; charset=utf-8", body=body)
+    context.route("**/*", respond)
+    page = context.new_page()
+    page.goto(base)
+    return page, page.frame(name="TargetContent")
+
+
+def verify_catalog(browser):
+    context = browser.new_context(offline=True, service_workers="block", accept_downloads=False)
+    try:
+        page, target = synthetic_frame(context, CATALOG)
         entries = read_catalog(page, "PAP1001H")
         assert len(entries) == 1
         row = entries[0]
@@ -182,13 +262,8 @@ def verify_portal(browser):
 
 def verify_classes(browser):
     context = browser.new_context(offline=True, service_workers="block", accept_downloads=False)
-    context.route("**/*", lambda route: route.abort())
     try:
-        page = context.new_page()
-        page.on("pageerror", lambda exc: print("Synthetic page error", exc))
-        page.set_content('<iframe name="TargetContent" width="1000" height="500"></iframe>')
-        target = page.frame(name="TargetContent")
-        target.set_content(MOCK)
+        page, target = synthetic_frame(context, MOCK)
         doc = search_classes(page, "0102", "PAP1001H")
         snapshot = prepare(json.dumps(doc).encode(), "0102", live_code="PAP1001H")
         first, second = snapshot["rows"]
@@ -223,5 +298,6 @@ if __name__ == "__main__":
             verify_classes(chrome)
             verify_portal(chrome)
             verify_catalog(chrome)
+            verify_catalog_navigation(chrome)
         finally:
             chrome.close()

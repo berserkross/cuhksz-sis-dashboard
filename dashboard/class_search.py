@@ -6,10 +6,11 @@ Only rendered search controls, course fields and specific notices are inspected.
 
 import json
 import re
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import urlsplit
 from datetime import datetime, timezone
 
 from .importers import parse_json
+from . import portal
 
 
 _MESSAGES = {
@@ -128,6 +129,8 @@ def _check_notices(root):
 
 
 def _root(page):
+    if hasattr(page, "url") and not portal.allowed(page):
+        raise ClassSearchError("login")
     _check_notices(page)
     if _one(page, _FRAME, required=False) is None:
         return page
@@ -201,20 +204,12 @@ def _select(root, selector, value):
     return raw, label
 
 
-_PORTAL = re.compile(r"^/psp/[a-zA-Z0-9_-]{1,40}/EMPLOYEE/HRMS/c/SA_LEARNER_SERVICES\.CLASS_SEARCH\.GBL$")
+_PORTAL = "c/SA_LEARNER_SERVICES.CLASS_SEARCH.GBL"
 _PORTAL_LABEL = re.compile(r"^(?:课程搜索|开课查询|Class Search|Search for Classes)$", re.I)
 
 
 def _entry_link(base, href):
-    try:
-        host = urlsplit(base)
-        link = urlsplit(urljoin(base, href))
-        return (host.scheme == link.scheme == "https" and host.netloc == link.netloc
-                and host.netloc.lower() in ("sis.cuhk.edu.cn", "sis.cuhk.edu.cn:443")
-                and not host.path.lower().startswith("/sso/")
-                and bool(_PORTAL.fullmatch(link.path)))
-    except (TypeError, ValueError):
-        return False
+    return portal.matches(base, href, _PORTAL)
 
 
 def _enter_search(page):

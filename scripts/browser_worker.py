@@ -3,7 +3,6 @@ import json
 import os
 from pathlib import Path
 import sys
-from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -11,26 +10,11 @@ sys.path.insert(0, str(ROOT))
 from dashboard.class_search import ClassSearchError, search_classes
 from dashboard.catalog import CatalogError, read_catalog
 from dashboard.online import result
+from dashboard.portal import allowed, school_page
 from dashboard.versions import pack
 
 
 ENTRY = "https://sis.cuhk.edu.cn/sso/login.html"
-
-
-def school_page(url):
-    try:
-        loc = urlsplit(url)
-        return (loc.scheme == "https" and loc.netloc.lower() in ("sis.cuhk.edu.cn", "sis.cuhk.edu.cn:443")
-                and not loc.path.lower().startswith("/sso/"))
-    except (TypeError, ValueError):
-        return False
-
-
-def allowed(page):
-    if not school_page(page.url):
-        return False
-    targets = [frame for frame in page.frames if frame.name == "TargetContent"]
-    return len(targets) <= 1 and all(school_page(frame.url) for frame in targets)
 
 
 class Window:

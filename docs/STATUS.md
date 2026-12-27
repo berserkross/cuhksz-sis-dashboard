@@ -11,6 +11,7 @@
 | 02:58 | `python -B scripts/check_connector.py` 的三组离线 Chrome 测试通过。已运行的旧连接保持隔离，更新连接需要重新启动专用窗口。 |
 | 03:09 | `python -B scripts/check_connector.py` 通过跳转、单课、分行结构、目录四组 Chrome 测试。真实单课及内存回滚通过。下一步核对目录入口、完成排课与个人中心。 |
 | 03:25 | `python -B -m unittest discover -s tests -p test_plan_service.py` 6 项、`test_http.py` 14 项、`python -B scripts/maintenance.py check` 通过。下一步验证目录导航并接入个人中心和排课界面。 |
+| 03:29 | `python -B scripts/check_connector.py` 五组断网 Chrome 回归、目录与入口防护单测已通过。实机申请只核对获准模块，初始空行不作无记录，摘要格式校验未通过。下一步接入个人模块的授权、演示和安全停止。 |
 
 ## 历史记录 · Phase 0.5 暂停与恢复
 

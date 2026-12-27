@@ -5,6 +5,7 @@ import json
 import re
 from datetime import datetime, timezone
 
+from . import portal
 from .importers import _BAD, _date, _load
 from .versions import LIMIT, _stamp, now, pack
 
@@ -320,6 +321,8 @@ def _notices(root):
 
 
 def _root(page):
+    if hasattr(page, "url") and not portal.allowed(page):
+        raise CatalogError("login")
     _notices(page)
     frames = page.locator(_FRAME).count()
     if frames > 1:
@@ -364,6 +367,12 @@ def _read(node):
 
 def _field_id(node, name):
     key = node.get_attribute("id", timeout=_TIMEOUT) or ""
+    if name == _LETTER and re.fullmatch(name + r"_[A-Z]", key):
+        if _read(node).upper() != key[-1]:
+            raise CatalogError("mismatch")
+        return key
+    if name == _NUMBER and re.fullmatch(name + r"\$span\$\d+", key):
+        return key
     if not re.fullmatch(name + r"(?:[_$]+\d+)*", key):
         raise CatalogError("schema")
     return key
@@ -398,6 +407,19 @@ def _subject(root, subject):
         if icon.count():
             caption = _one(icon).get_attribute("alt", timeout=_TIMEOUT) or caption
         state = control.get_attribute("aria-expanded", timeout=_TIMEOUT)
+        if caption in ("展开/折叠", "Expand/Collapse"):
+            key = _field_id(control, _TOGGLE)
+            group = _one(control.locator("xpath=ancestor::table[1]"))
+            suffix = key[len(_TOGGLE):]
+            if (not re.fullmatch(r"\$[0-9]+", suffix)
+                    or group.get_attribute("id", timeout=_TIMEOUT) != "ACE_DERIVED_SSS_BCC_GROUP_BOX_1" + suffix
+                    or group.locator(_selector(_TOGGLE, "a")).count() != 1):
+                raise CatalogError("mismatch")
+            opened = bool(group.locator(_selector(_NUMBER)).count())
+            expanded += int(opened)
+            if _visible(group, label).count():
+                found.append((control, opened))
+            continue
         opened = state == "true" or bool(re.match(r"^(?:collapse\b|收起|折叠|[-−])", caption, re.I))
         expanded += int(opened)
         prefix = re.sub(r"^(?:(?:expand|collapse)(?: section)?\b|展开|折叠|收起|[+−-])"
@@ -430,14 +452,20 @@ def _check_pager(root, expected=None):
 
 def _select_course(page, subject, number):
     root = _root(page)
+    if getattr(page, "url", "") and portal.allowed(page) and not root.locator(_selector(_LETTER)).count():
+        if not portal.open_catalog(page):
+            raise CatalogError("navigate")
+        root = _ready(page, _LETTER)
     _check_page(root)
     letter = re.compile(rf"^\s*{subject[0]}\s*$", re.I)
     links = root.locator(_selector(_LETTER, "a")).filter(has_text=letter)
-    if links.count():
+    already_listed = (root.locator(_selector(_NUMBER)).count()
+                      and _visible(root, rf"^{subject}(?:$|\s+|[-:：–—])").count())
+    if links.count() and not already_listed:
         _click(_one(links), _LETTER, subject[0])
         root = _ready(page, _TOGGLE)
         _check_page(root)
-    else:
+    elif not already_listed:
         selected = root.locator(_selector(_LETTER, "span")).filter(has_text=letter)
         _field_id(_one(selected, "navigate"), _LETTER)
         if _read(selected).upper() != subject[0]:
@@ -467,8 +495,18 @@ def _select_course(page, subject, number):
         raise CatalogError("partial")
     row = _one(match.locator("xpath=ancestor::tr[1]"))
     _one(row.locator(_selector(_NUMBER)))
-    title_node = _one(row.locator(_selector(_TITLE)))
-    _field_id(title_node, _TITLE)
+    title_nodes = row.locator(_selector(_TITLE))
+    title_node = _one(row.locator(_selector(_TITLE, "a")) if title_nodes.count() == 2 else title_nodes)
+    title_key = _field_id(title_node, _TITLE)
+    number_key = _field_id(match, _NUMBER)
+    if "$span$" in number_key:
+        index = number_key.rsplit("$", 1)[1]
+        if (title_key != _TITLE + "$" + index
+                or title_nodes.count() != 2
+                or _read(title_nodes.first) != _read(title_node)):
+            raise CatalogError("mismatch")
+    elif title_nodes.count() > 1:
+        raise CatalogError("partial")
     title = _read(title_node)
     if not title:
         raise CatalogError("partial")
@@ -481,7 +519,6 @@ def _select_course(page, subject, number):
             raise CatalogError("schema")
         _click(_one(row.locator(_selector(_TITLE, "a"))), _TITLE, title)
     return _ready(page, _DETAIL), title
-
 
 
 _VERSION = r"Course Version|Version|课程版本|版本号|版本"
@@ -524,12 +561,30 @@ def _value(root, names, *, required=False):
     return value
 
 
+def _course_field(root, field, labels, required=False):
+    nodes = root.locator(_selector(field, "span"))
+    if not nodes.count():
+        return _value(root, labels, required=required)
+    node = _one(nodes)
+    _field_id(node, field)
+    text = _read(node)
+    if required and not text:
+        raise CatalogError("partial")
+    return text
+
+
 def _outline(root):
     status = {key for key, pattern in _OUTLINE_NOTICE.items()
               if _visible(root, "^" + pattern + r"[。.!]?$").count()}
     outcome = root.locator(_selector(_OUTCOME))
     if outcome.count():
-        node = _one(outcome)
+        if outcome.count() == 2:
+            node = _one(root.locator(_selector(_OUTCOME, "a")))
+            if (outcome.first.get_attribute("id", timeout=_TIMEOUT) != _OUTCOME + "$span"
+                    or _read(outcome.first) != _read(node)):
+                raise CatalogError("partial")
+        else:
+            node = _one(outcome)
         _field_id(node, _OUTCOME)
         text = _read(node).casefold()
         if text in _OUTLINES:
@@ -573,10 +628,12 @@ def _details(root, code, title):
         records.append(_entry(dict(
             code=code, title=title, checked_at=checked, version=version,
             effective=effective.replace("/", "-"), outline=_outline(scope),
-            units=_value(scope, r"Units|Credits|学分", required=True),
-            description=_value(scope, r"Course Description|Description|课程描述|课程简介|描述",
-                               required=True),
-            requirements=_value(scope, r"Enrollment Requirements?|Enrolment Requirements?|"
+            units=_course_field(scope, "DERIVED_CRSECAT_UNITS_RANGE",
+                                r"Units|Credits|学分", required=True),
+            description=_course_field(scope, "SSR_CRSE_OFF_VW_DESCRLONG",
+                                      r"Course Description|Description|课程描述|课程简介|描述", required=True),
+            requirements=_course_field(scope, "DERIVED_CRSECAT_DESCR254A",
+                                       r"Enrollment Requirements?|Enrolment Requirements?|"
                                        r"选课要求|选课条件|注册要求|修读要求"))))
     return records
 
