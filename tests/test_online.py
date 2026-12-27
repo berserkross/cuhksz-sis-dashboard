@@ -133,8 +133,21 @@ class GatewayTests(unittest.TestCase):
         window = Window(None)
         self.assertEqual(window.handle(READ)["state"], "closed")
         window.browser = SimpleNamespace(is_connected=lambda: True)
-        window.context = SimpleNamespace(pages=[SimpleNamespace(url=good, frames=[], is_closed=lambda:False)]*2)
+        page = SimpleNamespace(url=good, frames=[], is_closed=lambda: False, wait_for_timeout=lambda _: None)
+        window.context = SimpleNamespace(pages=[page, page])
         self.assertEqual(window.handle(READ)["state"], "navigate")
+
+    def test_refresh_after_manual_navigation_and_close(self):
+        window = Window(None)
+        window.browser = SimpleNamespace(is_connected=lambda: True)
+        tab = SimpleNamespace(url="https://sis.cuhk.edu.cn/sso/login.html", frames=[], is_closed=lambda: False)
+        window.context = SimpleNamespace(pages=[tab])
+        tab.wait_for_timeout = lambda _: setattr(tab, "url", "https://sis.cuhk.edu.cn/psp/example")
+        self.assertEqual(window.handle({"action": "check"})["state"], "ready")
+        tab.wait_for_timeout = lambda _: setattr(tab, "url", "https://other.invalid/psp/example")
+        self.assertEqual(window.handle(READ)["state"], "login")
+        tab.wait_for_timeout = lambda _: setattr(window.context, "pages", [])
+        self.assertEqual(window.handle(READ)["state"], "closed")
 
     def test_no_implicit_process_start_or_retry(self):
         with patch.object(subprocess, "Popen") as launch:

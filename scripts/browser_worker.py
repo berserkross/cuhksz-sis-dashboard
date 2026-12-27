@@ -48,6 +48,17 @@ class Window:
         action = request.get("action")
         live = self.browser is not None and self.browser.is_connected()
         pages = [p for p in self.context.pages if not p.is_closed()] if live else []
+        if pages:
+            # The sync driver cannot pump navigation events while stdin is idle.
+            # A local protocol round trip flushes queued events without reading
+            # any fields, inspecting sign-in pages or initiating a network request.
+            try:
+                pages[0].wait_for_timeout(1)
+            except Exception:
+                if self.browser.is_connected() and not pages[0].is_closed():
+                    return result("navigate")
+            pages = ([p for p in self.context.pages if not p.is_closed()]
+                     if self.browser.is_connected() else [])
         if action == "open" and not pages:
             self.close()
             self.browser = self.driver.chromium.launch(channel="chrome", headless=False,

@@ -1,5 +1,6 @@
 """Offline, synthetic DOM integration. Never open a school or user page."""
 import json
+import time
 from pathlib import Path
 import sys
 
@@ -9,6 +10,7 @@ sys.path.insert(0, str(ROOT))
 from dashboard.class_search import ClassSearchError, search_classes
 from dashboard.versions import prepare
 from dashboard.catalog import CatalogError, read_catalog
+from scripts.browser_worker import ENTRY, Window
 
 
 MOCK = """
@@ -66,6 +68,23 @@ function readCourse(){
 }
 </script></html>
 """
+
+
+def verify_manual_navigation(browser):
+    # Simulate a user following a client-side redirect while the worker waits on stdin.
+    window = Window(None)
+    window.browser = browser
+    window.context = browser.new_context(offline=True, service_workers="block")
+    try:
+        markup = "<script>setTimeout(()=>history.replaceState(null,'','/psp/mock'),80)</script>"
+        window.context.route("**/*", lambda r: r.fulfill(content_type="text/html", body=markup))
+        page = window.context.new_page()
+        page.goto(ENTRY, wait_until="load")
+        time.sleep(0.45)
+        assert window.handle({"action": "check"})["state"] == "ready"
+        print("PASS: manual navigation during idle input")
+    finally:
+        window.context.close()
 
 
 def verify_catalog(browser):
@@ -132,6 +151,7 @@ if __name__ == "__main__":
         chrome = driver.chromium.launch(channel="chrome", headless=True, chromium_sandbox=True,
                                         args=["--disable-background-networking", "--no-first-run"])
         try:
+            verify_manual_navigation(chrome)
             verify_classes(chrome)
             verify_catalog(chrome)
         finally:
