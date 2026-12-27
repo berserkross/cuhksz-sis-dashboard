@@ -1,4 +1,12 @@
-# Phase 0.5 暂停与恢复
+# Phase 1 · 当前状态与恢复
+
+**2026-12-28 · main · 已从 `7532322` 恢复。** 先检查 `git status -sb` 和 `git log -5 --oneline`。下表按里程碑记录，最近提交及其远端结果以 Git 与 [Actions](https://github.com/berserkross/cuhksz-sis-dashboard/actions) 为准。所有线上操作仅限本人已登录 Chrome 的可见只读查询，同一会话串行。
+
+| 本地时间 UTC+8 | 验证结果与下一步 |
+|---|---|
+| 02:32 | 校验已有库并执行 `python -B scripts/maintenance.py backup`。在副本演练 v1 → v2、CSV 幂等、两个 JSON 来源、重启回滚与方案逐项一致，原库摘要未变。全量 93 项 Python、15 项 Node、JS 语法通过。下一步接入 HTTP 导入预览、切换与查询。无可用 SIS 标签页，登录需本人操作。 |
+
+## 历史记录 · Phase 0.5 暂停与恢复
 
 **2026-12-27 06:51，UTC+8，main。按用户要求暂停，待人工接手。** 保留网页 0.1.0、原 SQLite 文件、备份和历史。未安排后台采集、系统自启或自动恢复。此前关于继续 Phase 1 的行动项在人工恢复后执行。
 

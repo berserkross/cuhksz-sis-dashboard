@@ -13,7 +13,8 @@ ACTIVE = LOCAL / "dashboard.sqlite3"
 
 def check(db):
     db.execute("PRAGMA trusted_schema=OFF")
-    if db.execute("PRAGMA user_version").fetchone()[0] != 1:
+    version = db.execute("PRAGMA user_version").fetchone()[0]
+    if version not in (1, 2):
         raise ValueError("Unsupported database version")
     if db.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
         raise ValueError("Database integrity check failed")
@@ -22,20 +23,47 @@ def check(db):
     count = 0
     sections = 0
     known = set()
+    terms = {}
     for sid, term, total, courses in db.execute("SELECT id,term,total,courses FROM snapshot"):
+        terms[sid] = term
         codes = set()
+        meetings = set()
+        pairings = set()
         seen = 0
         for number, body in db.execute("SELECT number,body FROM section WHERE snapshot_id=?", (sid,)):
             r = json.loads(body)
             if r["number"] != number:
                 raise ValueError("Section number mismatch")
             codes.add(r["code"])
+            meetings.update((number, pos) for pos in range(len(r.get("meetings", []))))
+            if r.get("pairing") is not None:
+                pairings.add(number)
             known.add((term, r["code"] + "/" + number))
             seen += 1
         if seen != total or len(codes) != courses:
             raise ValueError("Snapshot totals mismatch")
+        if version == 2:
+            meta = db.execute("SELECT subjects,filters,warnings FROM snapshot_meta WHERE snapshot_id=?",
+                              (sid,)).fetchone()
+            if (not meta or not isinstance(json.loads(meta[0]), list)
+                    or not isinstance(json.loads(meta[1]), dict) or not isinstance(json.loads(meta[2]), list)):
+                raise ValueError("Invalid snapshot scope")
+            actual = {c for c, body in db.execute(
+                "SELECT code,body FROM offering WHERE snapshot_id=?", (sid,)) if isinstance(json.loads(body), dict)}
+            if (codes != actual or meetings != set(db.execute(
+                    "SELECT number,position FROM meeting WHERE snapshot_id=?", (sid,)))
+                    or pairings != {n for n, in db.execute(
+                        "SELECT number FROM pairing WHERE snapshot_id=?", (sid,))}):
+                raise ValueError("Snapshot details mismatch")
         count += 1
         sections += seen
+    if version == 2:
+        active = dict(db.execute("SELECT term,snapshot_id FROM active_snapshot"))
+        if set(active) != set(terms.values()) or any(terms.get(i) != t for t, i in active.items()):
+            raise ValueError("Active snapshot mismatch")
+        for term, previous, dest in db.execute("SELECT term,previous_id,snapshot_id FROM activation"):
+            if terms.get(dest) != term or (previous is not None and terms.get(previous) != term):
+                raise ValueError("Activation term mismatch")
     plans = 0
     for term, name, rev, body in db.execute("SELECT term,name,revision,body FROM plan"):
         items = json.loads(body)

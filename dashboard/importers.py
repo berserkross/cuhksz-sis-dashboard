@@ -336,7 +336,11 @@ def _sections(item, static, code, course, seen, numbers):
 
 def parse_json(raw: bytes, expected_term: str | None = None) -> dict:
     """Return a JSON-serializable snapshot, or raise ValueError without quoting the input."""
-    doc = _load(raw)
+    return convert_document(_load(raw), expected_term)
+
+
+def convert_document(doc, expected_term=None):
+    """Convert a checked object from _load without parsing the same file twice."""
     static = "courses" in doc and "offerings" not in doc and "schema_version" not in doc
     v3 = ("offerings" in doc and "courses" not in doc
           and type(doc.get("schema_version")) is int and doc["schema_version"] == 3)
