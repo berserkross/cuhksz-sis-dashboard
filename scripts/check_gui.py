@@ -1,5 +1,6 @@
 """Optional end-to-end regression in system Chrome. Every input is synthetic."""
 import argparse
+import json
 import os
 from pathlib import Path
 import sys
@@ -13,11 +14,13 @@ from scripts.check_support import fresh_directory
 
 
 @contextmanager
-def running(path):
+def running(path, bridge=None):
     store = app.Store(path)
     if not store.list():
         store.ingest("演示", app.TEMPLATE.read_bytes())
     with app.DashboardServer(store, port=0) as server:
+        if bridge is not None:
+            server.online.bridge = bridge
         thread = threading.Thread(target=server.serve_forever, args=(0.02,))
         thread.start()
         try:
@@ -94,6 +97,7 @@ def verify_planner(page, work):
     page.locator("#comparePlans").click()
     expect(page.locator(".compareGrid .proposal")).to_have_count(2)
     expect(page.locator(".compareGrid")).to_contain_text("方案 B")
+    expect(page.locator("#toast")).to_be_hidden(timeout=6000)
     page.screenshot(path=work / "scheduling.png", full_page=True)
     choose(page, "browse")
 
@@ -147,6 +151,156 @@ def layout_check(page, work):
                 page.screenshot(path=work / "laptop.png")
 
 
+def reject_bad_imports(page):
+    from playwright.sync_api import expect
+    fixture = json.loads((ROOT / "fixtures" / "synthetic-v3.json").read_bytes())
+    before = page.locator("#snapshot").input_value()
+    count = page.locator("#snapshot option").count()
+    page.locator("#importBtn").click()
+    for raw, term in [(b"", ""), (b"{", ""), (b'{"schema_version":99}', ""),
+                      (json.dumps(fixture).encode(), "0987"),
+                      (json.dumps(dict(fixture, partial=True)).encode(), "")]:
+        page.locator("#file").set_input_files({"name": "fixture.json", "mimeType": "application/json",
+                                               "buffer": raw})
+        page.locator("#term").fill(term)
+        page.locator("#upload").click()
+        expect(page.locator("#importError")).not_to_be_empty()
+        expect(page.locator("#mode")).to_have_count(0)
+    page.locator("#importDialog .close").click()
+    expect(page.locator("#snapshot")).to_have_value(before)
+    expect(page.locator("#snapshot option")).to_have_count(count)
+
+
+class FixtureBridge:
+    """Only the test server receives this stand-in. No school or browser driver is consulted."""
+    def __init__(self):
+        self.state = "success"
+        self.calls = []
+
+    def call(self, task):
+        assert task["action"] == "query" and task["term"] == "0188"
+        self.calls.append(task["code"])
+        if self.state != "success":
+            return {"state": self.state}
+        doc = json.loads((ROOT / "fixtures" / "synthetic-v3.json").read_bytes())
+        assert doc.pop("synthetic") is True
+        item = next(i for i in doc["offerings"] if i["course"]["course_code"].replace(" ", "") == task["code"])
+        doc.update(term="0188", term_label="回归测试", source="sis-class-search",
+                   scope="course", subjects=[task["code"][:3]], offerings=[item])
+        return dict(state="success", document=doc)
+
+    def close(self):
+        pass
+
+
+def verify_on_demand(browser, work):
+    from playwright.sync_api import expect
+    path = work / "on-demand.sqlite3"
+    bridge = FixtureBridge()
+    with running(path, bridge) as url:
+        page = browser.new_page(viewport={"width": 390, "height": 844}, locale="zh-CN")
+        page.set_default_timeout(7500)
+        page.route("**/*", lambda route: route.continue_() if route.request.url.startswith(url + "/")
+                   else route.abort())
+        page.goto(url)
+        expect(page.locator("#results article")).to_have_count(4)
+
+        def query(code):
+            page.locator("#sisBtn").click()
+            expect(page.locator("#liveStatus")).to_contain_text("尚未检查")
+            page.locator("#liveTerm").fill("0188")
+            page.locator("#liveCode").fill(code)
+            page.locator("#liveForm button").click()
+
+        apply = page.locator('[data-live="apply"]')
+        query("PAP 1001H")
+        expect(apply).to_have_text("保存为单课快照")
+        assert len(app.Store(path).list()) == 1
+        page.locator("#liveCode").fill("CLR2010")
+        expect(apply).to_have_count(0)
+        expect(page.locator("#liveStatus")).not_to_contain_text("已完成")
+        page.locator("#live .close").click()
+        query("PAP1001H")
+        apply.click()
+        expect(page.locator("#live")).to_be_hidden()
+        expect(page.locator("#stamp")).to_contain_text("单课")
+        expect(page.locator("#coverageTag")).to_contain_text("局部数据")
+        page.locator('#results [data-toggle="PAP1001H/0001"]').click()
+        expect(page.locator("#picked")).to_contain_text("PAP1001H")
+        for failure, message in (("login", "登录"), ("permission", "权限"), ("empty", "无匹配"),
+                                 ("partial", "完整"), ("limit", "受限")):
+            bridge.state = failure
+            query("CLR2010")
+            expect(page.locator("#liveStatus")).to_contain_text(message)
+            expect(apply).to_have_count(0)
+            page.locator("#live .close").click()
+        assert len(app.Store(path).list()) == 2
+        bridge.state = "success"
+        query("CLR2010")
+        expect(apply).to_have_text("增量同步至本机")
+        expect(page.locator("#liveRows")).to_contain_text("新见 1 班")
+        assert page.locator("#live").evaluate("(e) => e.scrollWidth <= e.clientWidth + 1")
+        apply.click()
+        expect(page.locator("#live")).to_be_hidden()
+        expect(page.locator("#stamp")).to_contain_text("增量合并")
+        expect(page.locator("#results .section")).to_have_count(3)
+        expect(page.locator("#picked")).to_contain_text("PAP1001H")
+        assert bridge.calls == ["PAP1001H"] * 2 + ["CLR2010"] * 6
+        page.close()
+    store = app.Store(path)
+    merged = store.list()[0]
+    assert len(store.list()) == 3 and merged["scope"] == "merged" and not merged["complete"]
+    assert store.read(merged["id"])["plans"]["A"]["items"] == ["PAP1001H/0001"]
+    print("PASS: synthetic query, edit invalidation, explicit local save, five error states, merge, restart")
+
+
+def verify_large_list(browser, work):
+    from playwright.sync_api import expect
+    path = work / "large.sqlite3"
+    # The first course alone spans many paint frames. All data is invented.
+    header = app.TEMPLATE.read_text(encoding="utf-8-sig").splitlines()[0]
+    lines = [header]
+    for i in range(3000):
+        code = "AA9000" if i < 1000 else "ZZ" + str(i)
+        lines.append(f"{code},测试课程,{i:05},L{i},LEC,open,5,10,合成教师,示例教室,"
+                     "一 09:00–09:50,2030-01-01 – 2030-05-01,3,,")
+    app.Store(path).ingest("演示", "\n".join(lines).encode("utf-8"))
+    with running(path) as url:
+        faults = []
+        page = browser.new_page(viewport={"width": 1280, "height": 820}, locale="zh-CN")
+        page.on("pageerror", lambda exc: faults.append(type(exc).__name__))
+        page.route("**/*", lambda route: route.continue_() if route.request.url.startswith(url + "/")
+                   else route.abort())
+        page.goto(url)
+        expect(page.locator("#count")).to_contain_text("2,001 门课程")
+        expect(page.locator("#count")).to_contain_text("3,000 个教学班")
+        # Dispatch both changes synchronously so an unfinished render must be superseded.
+        partial = page.locator("#q").evaluate("""input => {
+            const find = value => {
+                input.value = value
+                input.dispatchEvent(new Event('input', {bubbles:true}))
+            }
+            find('AA 9000')
+            const before = document.querySelectorAll('#results .section').length
+            find('ZZ2999')
+            return before
+        }""")
+        assert 0 < partial < 1000
+        page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))")
+        expect(page.locator("#results .section")).to_have_count(1)
+        expect(page.locator("#results")).to_contain_text("#02999")
+        page.locator("#q").fill("AA9000")
+        expect(page.locator("#results .section")).to_have_count(1000, timeout=20000)
+        expect(page.locator("#results")).not_to_have_attribute("aria-busy", "true")
+        assert page.locator("#results .coursehead .units").inner_text() == "3 学分"
+        page.locator("#q").fill("02999")
+        expect(page.locator("#results .section")).to_have_count(1)
+        expect(page.locator("#results")).to_contain_text("ZZ2999")
+        page.close()
+        assert not faults, faults
+    print("PASS: 2001 courses, 3000 sections, render interrupted, full 1000-section course restored")
+
+
 def verify_ui(browser, work):
     from playwright.sync_api import expect
 
@@ -175,12 +329,19 @@ def verify_ui(browser, work):
         expect(page.locator("#personal-consent-load")).not_to_be_checked()
         page.locator("#personal-clear").click()
         page.locator("#personal-demo summary").click()
+        expect(page.locator("#toast")).to_be_hidden(timeout=6000)
         page.screenshot(path=work / "personal.png")
         choose(page, "browse")
         expect(page.locator("#personal")).to_be_empty()
+        reject_bad_imports(page)
         import_file(page, "synthetic.csv", "示例春季")
+        other_term = page.locator("#snapshot").input_value()
         import_file(page, "synthetic-static.json")
         import_file(page, "synthetic-v3.json")
+        active_term = page.locator("#snapshot").input_value()
+        import_file(page, "synthetic-v3.json")
+        expect(page.locator("#snapshot option")).to_have_count(4)
+        expect(page.locator("#snapshot")).to_have_value(active_term)
         choose(page, "catalog")
         expect(page.locator("#catCount")).to_contain_text("门课程")
         page.locator("#catOpen").click()
@@ -195,6 +356,7 @@ def verify_ui(browser, work):
         page.locator("#catRows [data-catalog]").first.click()
         expect(page.locator("#detail .catVersion")).to_have_count(2)
         page.locator("#detail .close").click()
+        expect(page.locator("#toast")).to_be_hidden(timeout=6000)
         page.screenshot(path=work / "catalog.png")
         page.locator("#catRows [data-offering]").first.click()
         expect(page.locator("#q")).to_have_value("PAP1001H")
@@ -207,6 +369,11 @@ def verify_ui(browser, work):
         page.locator('#detail [data-toggle]').click()
         expect(page.locator("#picked")).to_contain_text("PAP1001H")
         verify_planner(page, work)
+        page.locator("#snapshot").select_option(other_term)
+        expect(page.locator("#picked .picked")).to_have_count(0)
+        expect(page.locator("#results article")).to_have_count(4)
+        page.locator("#snapshot").select_option(active_term)
+        expect(page.locator("#picked .picked")).to_have_count(2)
         page.locator("#q").fill("CLR2010")
         page.locator('#results [data-toggle="CLR2010/0003"]').click()
         expect(page.locator("#warnings")).to_contain_text("冲突")
@@ -220,6 +387,7 @@ def verify_ui(browser, work):
         page.locator("#history [data-use]").first.click()
         expect(page.locator("#snapshot option:checked")).to_contain_text("静态")
         expect(page.locator("#picked")).to_contain_text("PAP1001H")
+        expect(page.locator("#toast")).to_be_hidden(timeout=6000)
         page.screenshot(path=work / "versions.png", full_page=True)
         page.close()
 
@@ -265,6 +433,8 @@ def main():
                                          args=["--disable-background-networking", "--no-first-run"])
         try:
             verify_ui(browser, work)
+            verify_on_demand(browser, work)
+            verify_large_list(browser, work)
         finally:
             browser.close()
 

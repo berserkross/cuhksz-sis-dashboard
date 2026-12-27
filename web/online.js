@@ -4,6 +4,7 @@ export function bindOnline(current, load, toast) {
   const modal = $('live')
   let running = false, receipt
   const status = $('liveStatus'), preview = $('liveRows')
+  const initial = status.textContent
   function clear() {
     receipt = null
     preview.replaceChildren()
@@ -13,9 +14,13 @@ export function bindOnline(current, load, toast) {
     clear()
     $('liveTerm').value = /^\d{4}$/.test(term) ? term : ''
     $('liveCode').value = /^[A-Za-z]{2,10}\s*\d{3,6}[A-Za-z]{0,3}$/.test(code) ? code.toUpperCase() : ''
+    status.textContent = initial
     modal.showModal()
   }
-  $('liveForm').oninput = clear
+  $('liveForm').oninput = ()=>{
+    clear()
+    status.textContent = '查询条件已更改，尚未查询。'
+  }
   $('liveForm').onsubmit = e=>{e.preventDefault(); act('query')}
   modal.addEventListener('cancel',e=>{if(running) e.preventDefault()})
   modal.addEventListener('close',clear)
@@ -49,6 +54,7 @@ export function bindOnline(current, load, toast) {
         receipt = response.receipt
         preview.innerHTML = `<h3>${esc(response.rows[0].code)} · ${esc(response.rows[0].title)}</h3>
           <p>${esc(v.term)} · ${esc(date(v.observed))} · 共 ${v.total} 班 · 尚未保存</p>
+          ${v.baseline?`<p>相对版本 #${v.baseline} · 新见 ${v.added} 班 · 字段变化 ${v.changed} 班</p>`:''}
           ${response.rows.map(r=>`<div class="revision"><div><strong>${esc(r.section)} · ${esc(r.type)}　#${esc(r.number)}</strong>
             <small>${esc(r.time||'时间待定')} · ${esc(r.rooms||'教室待定')}</small>
             <small>${esc(r.teachers||'教师待定')} · ${esc(r.dates||'日期待核')}</small></div>

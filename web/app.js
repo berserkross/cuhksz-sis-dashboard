@@ -1,5 +1,5 @@
-import { analyse, parseMeetings, toICS, placeMeetings } from './planner.js'
-import { $, esc, api, key, free, label, date, subject, days, option, qty, currentId, findCourses, formatName } from './common.js'
+import { analyse, createSectionCheck, creditSummary, parseMeetings, toICS, placeMeetings } from './planner.js'
+import { $, esc, api, key, free, label, date, subject, days, option, qty, currentId, createCourseList, formatName } from './common.js'
 import { bindImports, showHistory } from './versions.js'
 import { bindOnline } from './online.js'
 import { bindPersonal } from './personal.js'
@@ -7,11 +7,11 @@ import { overview } from './overview.js'
 import { bindSchedule, schedulePanel, optionsFor, pairingText, timeFilter, minutes } from './schedule.js'
 
 const palette = ['#5545ca','#12816d','#bd632b','#b23d7b','#2673b6','#748124']
-const byId = rows => new Map(rows.map(r => [key(r),r]))
-const slotText = r => parseMeetings(r).length ? esc(r.time).replaceAll(' | ','<br>') : '时间待定'
+const rowsPerFrame = 64
 const route=()=>[...document.querySelectorAll('nav button')].find(b=>b.dataset.tab===location.hash.slice(1))?.dataset.tab || 'browse'
 let snapshots = [], sid, data, index, page = 1, name = 'A', tab = route(), busy = false
 let items, selected, stats, timer, loadId = 0
+let courseList, checkSection, browseId = 0
 const perPage = 10
 const plan = () => data.plans[name] || {items:[], revision:0}
 
@@ -36,16 +36,54 @@ function reset() {
 
 async function load(id) {
   const version = ++loadId
-  const list = await api('snapshots')
-  const next = id || currentId(list)
-  if (!next) throw Error('没有可用快照，请先导入数据')
-  const snapshot = await api('snapshot?id='+next)
-  if (version !== loadId) return
-  sid = next
+  const select = $('snapshot'), layout = document.querySelector('.layout')
+  // Keep the selector on the displayed snapshot until the new one is ready.
+  if (sid != null) select.value = sid
+  select.disabled = $('importBtn').disabled = layout.inert = true
+  try {
+    const list = await api('snapshots')
+    if (version !== loadId) return false
+    const next = id ?? currentId(list)
+    if (!next) throw Error('没有可用快照，请先导入数据')
+    const meta = list.find(s=>s.id===next)
+    if (!meta) throw Error('所选快照已不可用')
+    const snapshot = await api('snapshot?id='+next)
+    if (version !== loadId) return false
+    showSnapshot(list, meta, snapshot)
+    return true
+  } catch (e) {
+    if (version !== loadId) return false
+    throw e
+  } finally {
+    if (version === loadId) {
+      select.disabled = $('importBtn').disabled = busy
+      layout.inert = false
+    }
+  }
+}
+
+function showSnapshot(list, meta, snapshot) {
+  // Reject incomplete responses before changing the active data or controls.
+  const invalidPlan = p => !Array.isArray(p?.items) || (p.options &&
+    (!Array.isArray(p.options.locks) || !Array.isArray(p.options.candidates)))
+  if (snapshot?.term !== meta.term || (snapshot?.id != null && snapshot.id !== meta.id) ||
+      !Array.isArray(meta.subjects) || !Array.isArray(snapshot?.rows) || snapshot.rows.length !== meta.total ||
+      !snapshot.plans || typeof snapshot.plans !== 'object' || Array.isArray(snapshot.plans) ||
+      Object.values(snapshot.plans).some(invalidPlan))
+    throw Error('快照数据与所选版本不符')
+  const nextIndex = new Map(), numbers = new Set()
+  for (const r of snapshot.rows) {
+    if (typeof r?.code !== 'string' || !/^[A-Z]{2,10}[0-9]{3,6}[A-Z]{0,3}$/.test(r.code) ||
+        typeof r.number !== 'string' || !/^[0-9]{1,7}$/.test(r.number) || numbers.has(r.number))
+      throw Error('快照班次标识不完整或重复')
+    numbers.add(r.number)
+    nextIndex.set(key(r), r)
+  }
+  sid = meta.id
   data = snapshot
   snapshots = list
-  index = byId(data.rows)
-  const meta = list.find(s=>s.id===sid)
+  index = nextIndex
+  courseList = createCourseList(data.rows)
   $('snapshot').innerHTML = list.map(s=>option(s.id,s.term+' · #'+s.id+' · '+formatName(s)+(s.active?' · 当前':' · 存档'))).join('')
   $('snapshot').value = sid
   const scope=({legacy:'旧版索引',file:'文件范围',course:'单课',subject:'局部',term:'学期快照',merged:'增量合并'})[meta.scope] || '范围待核'
@@ -64,66 +102,80 @@ async function load(id) {
   render()
 }
 
-function clash(r) {
-  if (items.includes(key(r))) return ''
-  for (const other of selected) {
-    const c = analyse([r,other]).conflicts[0]
-    if (c) return other.code+' '+c.reason
-  }
-  return ''
-}
-
-function row(r) {
-  const on = items.includes(key(r)), left = free(r), c = clash(r)
+function row(r, on, locked) {
+  const {clash:c, hasMeetings} = checkSection(r)
+  const time = hasMeetings ? esc(r.time).replaceAll(' | ','<br>') : '时间待定'
+  const left = free(r)
   const state = ['open','closed','waitlist'].includes(r.status) ? r.status : ''
   const cap = left == null ? '余量未知' : left < 0 ? '超额 '+(-left) : '余 '+left+' / '+r.capacity
   return `<div class="section ${on?'added':''}">
     <div><button class="details" data-detail="${key(r)}">${esc(r.section)} · ${esc(r.type)}</button><small>#${r.number}</small></div>
-    <div class="times">${slotText(r)}${c?'<small class="conflict">'+esc(c)+'</small>':''}</div>
+    <div class="times">${time}${c?'<small class="conflict">'+esc(c)+'</small>':''}</div>
     <div>${esc(r.teachers || '教师待定')}<small>${esc(r.rooms || '教室待定')}</small></div>
     <div><span class="pill ${state}">${label(r)}</span><small>${cap}</small></div>
-    <button class="toggle ${on?'on':''}" aria-pressed="${on}" data-toggle="${key(r)}" ${optionsFor(plan()).locks.includes(key(r))?'disabled':''}
+    <button class="toggle ${on?'on':''}" aria-pressed="${on}" data-toggle="${key(r)}" ${locked?'disabled':''}
     aria-label="${on?'移出':'加入'}方案 ${r.code} ${esc(r.section)}" title="${on?'移出方案':'加入本地方案'}">${on?'✓':'+'}</button>
   </div>`
 }
 
 function browse() {
-  const matches = findCourses(data.rows,$('q').value)
-  const day = Number($('weekday').value)
-  const teacher=$('teacher').value.trim().toLowerCase()
+  if (tab !== 'browse') return
+  const version = ++browseId
+  const day = Number($('weekday').value), safe = $('safe').checked
   const start=minutes($('starts').value,0), end=minutes($('ends').value,1440)
   $('timeHint').textContent=start>=end?'结束时间须晚于开始时间':day<0 && (start || end<1440)?'待定时段无法按起止时间筛选':''
-  const filtered = matches.filter(r => {
-    if ($('subject').value && subject(r)!==$('subject').value) return false
-    if ($('type').value && r.type!==$('type').value) return false
-    if ($('open').checked && r.status !== 'open') return false
-    if (teacher && !r.teachers.toLowerCase().includes(teacher)) return false
+  const {list,count} = courseList({
+    query:$('q').value, department:$('subject').value, type:$('type').value,
+    teacher:$('teacher').value, open:$('open').checked, sort:$('sort').value,
+  }, r => {
+    if (day === -1) return !safe && !start && end === 1440 && checkSection(r).unknown
     if (!timeFilter(r,day,start,end)) return false
-    return !$('safe').checked || (!clash(r) && !analyse([r]).unknown.length)
+    if (!safe) return true
+    const {clash,unknown} = checkSection(r)
+    return !clash && !unknown
   })
-  const groups = new Map()
-  for (const r of filtered) {
-    if (!groups.has(r.code)) groups.set(r.code,[])
-    groups.get(r.code).push(r)
-  }
-  const sort = $('sort').value
-  const score = a => Math.max(...a.map(r => sort==='free' ? free(r)??-Infinity : Number(r.units || -1)))
-  const list = [...groups.values()].sort((a,b) =>
-    (sort==='code'?0:score(b)-score(a)) || a[0].code.localeCompare(b[0].code))
   const total = Math.max(1, Math.ceil(list.length/perPage))
   page = Math.min(page,total)
-  $('count').textContent = qty(groups.size)+' 门课程 · '+qty(filtered.length)+' 个教学班'
-  $('results').innerHTML = list.slice((page-1)*perPage,page*perPage).map(rows => {
-    const r = rows[0], calc = analyse(rows)
+  $('count').textContent = qty(list.length)+' 门课程 · '+qty(count)+' 个教学班'
+  const results = $('results'), visible = list.slice((page-1)*perPage,page*perPage)
+  const {locks,candidates} = optionsFor(plan())
+  const picked = new Set(items), locked = new Set(locks)
+  results.innerHTML = visible.map(rows => {
+    const r = rows[0], calc = creditSummary(rows)
     const units = calc.unknownCredits.length ? '学分待核' : calc.credits+' 学分'
-    const added=optionsFor(plan()).candidates.includes(r.code)
+    const added = candidates.includes(r.code)
     return `<article class="panel"><div class="coursehead"><span class="code">${r.code}</span>
       <h3>${esc(r.title)}</h3><span class="units">${units}</span>
       <button class="candidate ${added?'kept':''}" data-candidate="${r.code}" aria-pressed="${added}" aria-label="${added?'移除候选':'加为候选'} ${r.code}">${added?'✓ 已候选':'＋ 候选'}</button></div>
-      ${rows.map(row).join('')}</article>`
+      </article>`
   }).join('') || '<div class="empty panel"><strong>没有符合条件的教学班</strong>试试缩短关键词或重置筛选</div>'
   $('pages').innerHTML = total<2 ? '' : `<button data-page="-1" ${page===1?'disabled':''}>上一页</button>
     ${page} / ${total}<button data-page="1" ${page===total?'disabled':''}>下一页</button>`
+
+  // Keep ten courses per page, but yield between batches of section nodes.
+  // A new filter, page, plan or snapshot supersedes all pending frames.
+  let group = 0, offset = 0
+  function appendRows() {
+    if (version !== browseId || tab !== 'browse') return
+    let remaining = rowsPerFrame
+    while (remaining && group < visible.length) {
+      const rows = visible[group]
+      const batch = rows.slice(offset,offset+remaining)
+      results.children[group].insertAdjacentHTML('beforeend', batch.map(r =>
+        row(r,picked.has(key(r)),locked.has(key(r)))).join(''))
+      remaining -= batch.length
+      offset += batch.length
+      if (offset === rows.length) {
+        group++
+        offset = 0
+      }
+    }
+    if (group < visible.length) {
+      results.setAttribute('aria-busy','true')
+      requestAnimationFrame(appendRows)
+    } else results.removeAttribute('aria-busy')
+  }
+  appendRows()
 }
 
 function showDetail(k) {
@@ -262,7 +314,8 @@ async function openCatalog(resetList=false) {
         const dest = snapshots.find(s=>s.active && s.term===term && s.synthetic===($('catDemo').value==='true'))
         if (!dest) return toast('未找到开课版本，请重新载入。')
         try {
-          if (dest.id!==sid) await load(dest.id)
+          if (dest.id!==sid && !(await load(dest.id))) return
+          if (tab!=='catalog' || dest.id!==sid) return
           tab='browse'
           reset()
           $('q').value=code
@@ -299,7 +352,10 @@ function render(resetList=false) {
   sidebar()
   if (tab==='personal') personal.show()
   else personal.clear()
-  if (tab==='browse') browse()
+  if (tab==='browse') {
+    checkSection = createSectionCheck(selected)
+    browse()
+  }
   if (tab==='catalog') openCatalog(resetList)
   if (tab==='week') weekly()
   if (tab==='history') showHistory(data,snapshots,sid,load,toast,error)
@@ -354,18 +410,7 @@ document.addEventListener('click', e=>{
   }
 })
 
-$('snapshot').onchange = async e=>{
-  const select = e.target
-  select.disabled = true
-  $('importBtn').disabled = true
-  document.querySelector('.layout').inert = true
-  try { await load(Number(select.value)) }
-  catch (e) { select.value = sid; error(e) }
-  finally {
-    select.disabled = $('importBtn').disabled = false
-    document.querySelector('.layout').inert = false
-  }
-}
+$('snapshot').onchange = e => load(Number(e.target.value)).catch(error)
 for (const id of ['q','subject','type','weekday','teacher','starts','ends','open','safe','sort']) {
   $(id).oninput = ()=>{ page=1; if (data) browse() }
 }

@@ -1,3 +1,5 @@
+import { key } from './common.js'
+
 const days = '一二三四五六日'
 const weekdays = ['MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU']
 const parts = value => (typeof value === 'string' ? value : '').split('|').map(s => s.trim())
@@ -109,14 +111,15 @@ function unitsOf(value) {
   return Number.isFinite(Number(units)) ? units : null
 }
 
+const courseCode = row => String(row.code ?? '').toUpperCase().replace(/\s+/g, '')
+const component = row => ({ number: row.number, kind: kindOf(row.type), pairing: row.pairing })
+
 function groupCourses(rows) {
   const groups = new Map()
   for (const row of rows) {
-    const code = String(row.code ?? '').toUpperCase().replace(/\s+/g, '')
+    const code = courseCode(row)
     if (!groups.has(code)) groups.set(code, [])
-    groups.get(code).push({
-      number: row.number, kind: kindOf(row.type), units: unitsOf(row.units), pairing: row.pairing,
-    })
+    groups.get(code).push({ ...component(row), units: unitsOf(row.units) })
   }
   return groups
 }
@@ -155,7 +158,9 @@ function* pairs(items) {
   }
 }
 
-function checkPairing(code, group, conflict, warnings) {
+const allowedNumbers = rule => knownRule(rule) ? new Set(rule.class_numbers) : null
+
+function checkPairing(code, group, conflict, warnings, allowedFor = allowedNumbers) {
   const mains = group.filter(s => s.kind !== 'TUT')
   const tutorials = group.filter(s => s.kind === 'TUT')
   if (!mains.length) warnings.push(code + ' 只选了辅导班，缺少主班。')
@@ -166,11 +171,11 @@ function checkPairing(code, group, conflict, warnings) {
   for (const main of mains) {
     const rule = main.pairing
     const label = code + ' 班号 ' + main.number
-    if (!knownRule(rule)) {
+    const allowed = allowedFor(rule)
+    if (!allowed) {
       warnings.push(label + ' 的辅导班配对未知，请核实。')
       continue
     }
-    const allowed = new Set(rule.class_numbers)
     for (const tut of tutorials) {
       if (!allowed.has(tut.number)) conflict(main, tut, '该辅导班不在主班允许的配对范围内')
     }
@@ -187,6 +192,50 @@ function uniqueRows(rows) {
   const selected = new Map()
   for (const row of rows) selected.set(row.number, row)
   return [...selected.values()]
+}
+
+// Alternative sections share credits. They are never a proposed plan.
+export function creditSummary(rows) {
+  return courseCredits(groupCourses(uniqueRows(rows)))
+}
+
+// Scope caches to one snapshot and one selection. Preserve the first match in
+// plan order and the pairing-before-time reason order of analyse([row, other]).
+export function createSectionCheck(selected) {
+  const checked = new WeakMap(), rules = new Map()
+  const allowedFor = rule => {
+    if (!rules.has(rule)) rules.set(rule, allowedNumbers(rule))
+    return rules.get(rule)
+  }
+  const picked = new Set(selected.map(key))
+  const others = selected.map(row => {
+    const slots = schedule(row)
+    checked.set(row, { unknown: slots.unknown, hasMeetings: !!slots.meetings.length, clash: '' })
+    return { row, code: courseCode(row), part: component(row), slots }
+  })
+  function clash(row, slots) {
+    if (picked.has(key(row))) return ''
+    const code = courseCode(row)
+    for (const other of others) {
+      if (row.number === other.row.number) continue
+      const reasons = []
+      if (code === other.code) {
+        checkPairing(code, [component(row), other.part],
+          (a, b, reason) => reasons.push(reason), [], allowedFor)
+      }
+      const time = timeConflict(slots, other.slots)
+      if (time) reasons.push(time)
+      if (reasons.length) return other.row.code + ' ' + reasons.join('，')
+    }
+    return ''
+  }
+  return row => {
+    if (!checked.has(row)) {
+      const slots = schedule(row)
+      checked.set(row, { unknown: slots.unknown, hasMeetings: !!slots.meetings.length, clash: clash(row, slots) })
+    }
+    return checked.get(row)
+  }
 }
 
 export function analyse(rows) {

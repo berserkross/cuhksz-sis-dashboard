@@ -33,7 +33,9 @@ export function currentId(list) {
   return list.filter(s=>s.active).sort((a,b)=>(b.activated || b.id)-(a.activated || a.id))[0]?.id
 }
 
-export function findCourses(rows, input) {
+const searchText = r => [r.code,r.title,r.number,r.section,r.teachers,r.rooms,r.time].join(' ').toLowerCase()
+
+export function findCourses(rows, input, textFor = searchText) {
   const q = input.trim().toLowerCase()
   if (!q) return rows
   const compact = q.replace(/\s/g,'')
@@ -43,7 +45,43 @@ export function findCourses(rows, input) {
     return rows.filter(r=>r.code.toLowerCase()===compact)
   const words = q.split(/\s+/)
   return rows.filter(r=>{
-    const text = [r.code,r.title,r.number,r.section,r.teachers,r.rooms,r.time].join(' ').toLowerCase()
+    const text = textFor(r)
     return words.every(word=>text.includes(word))
   })
+}
+
+// Rows are immutable for the lifetime of a snapshot. Cache fuzzy-search text
+// lazily, and compute each group's sort score once, even for very large groups.
+export function createCourseList(rows) {
+  const texts = new WeakMap()
+  function textFor(row) {
+    if (!texts.has(row)) texts.set(row, searchText(row))
+    return texts.get(row)
+  }
+  return ({ query = '', department, type, open, teacher = '', sort = 'code' }, accept = () => true) => {
+    const groups = new Map()
+    const instructor = teacher.trim().toLowerCase()
+    let count = 0
+    for (const row of findCourses(rows, query, textFor)) {
+      if (department && subject(row) !== department) continue
+      if (type && row.type !== type) continue
+      if (open && row.status !== 'open') continue
+      if (instructor && !String(row.teachers ?? '').toLowerCase().includes(instructor)) continue
+      if (!accept(row)) continue
+      let group = groups.get(row.code)
+      if (!group) {
+        group = { code: row.code, rows: [], score: -Infinity }
+        groups.set(row.code, group)
+      }
+      group.rows.push(row)
+      if (sort !== 'code') {
+        const score = sort === 'free' ? free(row) ?? -Infinity : Number(row.units || -1)
+        group.score = Math.max(group.score, score)
+      }
+      count++
+    }
+    const list = [...groups.values()].sort((a, b) =>
+      (sort === 'code' ? 0 : b.score - a.score) || a.code.localeCompare(b.code))
+    return { list: list.map(group => group.rows), count }
+  }
 }

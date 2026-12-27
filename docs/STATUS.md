@@ -20,6 +20,7 @@
 | 03:52 | `python -B scripts/check_recovery.py tmp/<新目录>` 两个中断点、备份、重启和冲突目标保护通过。`maintenance.py check` 与两份历史备份的 `verify` 均通过。`b570fd5` 远端检查通过。下一步接入持续回归并复核浏览器。 |
 | 03:56 | `python -I -B` 在准备好的系统 Chrome 环境执行本机隔离探针。原始查看器与工作台浏览器对照均通过，方法与范围见 [上游复验](SCHEDULER_CHECK.md)。`6a7b10f` 已推送。下一步将集成回归加入现有检查。 |
 | 04:00 | `scripts/check_connector.py` 六组 Chrome 模拟通过，含课业负荷异常分类。Node 与 Python 验证未知诊断不透传。上游浏览器对照已推送 `aa47cd8`。下一步验收大列表和按需同步完整流程。 |
+| 04:01 | `scripts/check_gui.py` 在系统 Chrome 验证六区、合成按需合并与 2,001 门 3,000 班的压力用例。切换筛选可中断长列表，恢复后同一课程完整显示 1,000 班。`922494c` 已推送。下一步核对远端 Linux 与 Windows 两组检查。 |
 
 ## 历史记录 · Phase 0.5 暂停与恢复
 
