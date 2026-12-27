@@ -40,6 +40,63 @@ def choose(page, view):
     page.locator('nav button[data-tab="' + view + '"]').click()
 
 
+def verify_planner(page, work):
+    from playwright.sync_api import expect
+    page.locator(".moreFilters summary").click()
+    page.locator("#teacher").fill("示例甲")
+    page.locator("#starts").fill("10:30")
+    page.locator("#ends").fill("16:00")
+    expect(page.locator("#results .section")).to_have_count(1)
+    expect(page.locator("#results")).to_contain_text("#0002")
+    page.locator("#ends").fill("09:30")
+    expect(page.locator("#timeHint")).to_contain_text("晚于")
+    page.locator("#clear").click()
+    page.locator(".moreFilters summary").click()
+    page.locator('[data-candidate="PAP1001H"]').first.click()
+    expect(page.locator("#candidateCount")).to_contain_text("1 门")
+    page.locator('#picked [data-pin="PAP1001H/0001"]').click()
+    expect(page.locator('#picked [data-toggle="PAP1001H/0001"]')).to_be_disabled()
+    choose(page, "week")
+    expect(page.locator("#manualReport")).to_contain_text("须选至少")
+    page.locator("#preferences summary").click()
+    page.locator("#early").fill("10:00")
+    page.locator("#freeDays").fill("6")
+    page.locator("#gap").fill("12")
+    expect(page.locator("#solve")).to_be_disabled()
+    page.locator("#prefsForm button").click()
+    expect(page.locator("#preferences summary")).to_contain_text("10:00")
+    page.locator("#solve").click()
+    expect(page.locator("#solution")).to_contain_text("完整可行")
+    expect(page.locator("#solution")).to_contain_text("0002")
+    expect(page.locator("#solution")).to_contain_text("85")
+    expect(page.locator("#picked .picked")).to_have_count(1)
+    page.once("dialog", lambda dialog: dialog.dismiss())
+    page.locator("[data-adopt]").first.click()
+    expect(page.locator("#picked .picked")).to_have_count(1)
+    page.once("dialog", lambda dialog: dialog.accept())
+    page.locator("[data-adopt]").first.click()
+    expect(page.locator("#manualReport")).to_contain_text("完整可行")
+    expect(page.locator("#picked .picked")).to_have_count(2)
+    expect(page.locator(".meeting")).to_have_count(2)
+    # Exercise the same copy handler without modifying the user's clipboard.
+    page.evaluate("""() => Object.defineProperty(navigator,'clipboard',
+                    {value:{writeText:async t=>{window.syntheticCopy=t}}})""")
+    page.locator("#planCopy").click()
+    assert page.evaluate("window.syntheticCopy") == "0001\n0002"
+    with page.expect_download() as pending:
+        page.locator("#exportWeek").click()
+    content = pending.value.path().read_text(encoding="utf-8")
+    assert content.count("BEGIN:VEVENT") == 2 and "Asia/Shanghai" in content
+    with page.expect_response("**/api/plan"):
+        page.locator("#duplicatePlan").click()
+    expect(page.locator("#toast")).to_contain_text("已复制到")
+    page.locator("#comparePlans").click()
+    expect(page.locator(".compareGrid .proposal")).to_have_count(2)
+    expect(page.locator(".compareGrid")).to_contain_text("方案 B")
+    page.screenshot(path=work / "scheduling.png", full_page=True)
+    choose(page, "browse")
+
+
 def verify_ui(browser, work):
     from playwright.sync_api import expect
 
@@ -94,11 +151,18 @@ def verify_ui(browser, work):
         expect(page.locator("#results .section")).to_have_count(2)
         page.locator('[data-detail="PAP1001H/0001"]').first.click()
         expect(page.locator("#detail")).to_contain_text("纸艺")
+        expect(page.locator("#detail")).to_contain_text("支撑性能")
+        expect(page.locator("#detail")).to_contain_text("必选 1 个辅导班")
         page.locator('#detail [data-toggle]').click()
         expect(page.locator("#picked")).to_contain_text("PAP1001H")
+        verify_planner(page, work)
         page.locator("#q").fill("CLR2010")
         page.locator('#results [data-toggle="CLR2010/0003"]').click()
         expect(page.locator("#warnings")).to_contain_text("冲突")
+        choose(page, "week")
+        page.locator("#solve").click()
+        expect(page.locator("#solution")).to_contain_text("穷举无解")
+        expect(page.locator("[data-adopt]")).to_have_count(0)
         choose(page, "history")
         expect(page.locator("#diff")).to_contain_text("差异")
         page.once("dialog", lambda dialog: dialog.accept())
@@ -123,9 +187,14 @@ def verify_ui(browser, work):
         assert page.locator("html").evaluate("(el) => el.scrollWidth <= el.clientWidth + 1"), "narrow overflow"
         choose(page, "week")
         expect(page.locator(".weekgrid")).to_be_visible()
+        expect(page.locator("#preferences summary")).to_contain_text("10:00")
+        expect(page.locator('#picked [data-toggle="PAP1001H/0001"]')).to_be_disabled()
+        expect(page.locator("#manualReport")).to_contain_text("配对未知")
+        assert page.locator("html").evaluate("(el) => el.scrollWidth <= el.clientWidth + 1")
+        page.screenshot(path=work / "mobile-planning.png", full_page=True)
         page.close()
     assert not faults, faults
-    print("PASS: CSV + static + v3, search, details, plans, conflict, diff, rollback, restart, narrow")
+    print("PASS: CSV + static + v3, catalog, consent, filters, solving, comparison, ICS, rollback, restart, narrow")
 
 
 def main():

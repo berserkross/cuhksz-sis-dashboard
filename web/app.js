@@ -3,6 +3,7 @@ import { $, esc, api, key, free, label, date, subject, days, option, qty, curren
 import { bindImports, showHistory } from './versions.js'
 import { bindOnline } from './online.js'
 import { bindPersonal } from './personal.js'
+import { bindSchedule, schedulePanel, optionsFor, pairingText, timeFilter, minutes } from './schedule.js'
 
 const palette = ['#5545ca','#12816d','#bd632b','#b23d7b','#2673b6','#748124']
 const byId = rows => new Map(rows.map(r => [key(r),r]))
@@ -25,7 +26,7 @@ function toast(message) {
 }
 
 function reset() {
-  for (const id of ['q','subject','type','weekday']) $(id).value = ''
+  for (const id of ['q','subject','type','weekday','teacher','starts','ends']) $(id).value = ''
   $('sort').value = 'code'
   $('open').checked = $('safe').checked = false
   page = 1
@@ -74,7 +75,7 @@ function row(r) {
     <div class="times">${slotText(r)}${c?'<small class="conflict">'+esc(c)+'</small>':''}</div>
     <div>${esc(r.teachers || '教师待定')}<small>${esc(r.rooms || '教室待定')}</small></div>
     <div><span class="pill ${state}">${label(r)}</span><small>${cap}</small></div>
-    <button class="toggle ${on?'on':''}" aria-pressed="${on}" data-toggle="${key(r)}"
+    <button class="toggle ${on?'on':''}" aria-pressed="${on}" data-toggle="${key(r)}" ${optionsFor(plan()).locks.includes(key(r))?'disabled':''}
     aria-label="${on?'移出':'加入'}方案 ${r.code} ${esc(r.section)}" title="${on?'移出方案':'加入本地方案'}">${on?'✓':'+'}</button>
   </div>`
 }
@@ -82,11 +83,15 @@ function row(r) {
 function browse() {
   const matches = findCourses(data.rows,$('q').value)
   const day = Number($('weekday').value)
+  const teacher=$('teacher').value.trim().toLowerCase()
+  const start=minutes($('starts').value,0), end=minutes($('ends').value,1440)
+  $('timeHint').textContent=start>=end?'结束时间须晚于开始时间':day<0 && (start || end<1440)?'待定时段无法按起止时间筛选':''
   const filtered = matches.filter(r => {
     if ($('subject').value && subject(r)!==$('subject').value) return false
     if ($('type').value && r.type!==$('type').value) return false
     if ($('open').checked && r.status !== 'open') return false
-    if (day && (day===-1 ? parseMeetings(r).length : !parseMeetings(r).some(m=>m.day===day))) return false
+    if (teacher && !r.teachers.toLowerCase().includes(teacher)) return false
+    if (!timeFilter(r,day,start,end)) return false
     return !$('safe').checked || (!clash(r) && !analyse([r]).unknown.length)
   })
   const groups = new Map()
@@ -104,8 +109,10 @@ function browse() {
   $('results').innerHTML = list.slice((page-1)*perPage,page*perPage).map(rows => {
     const r = rows[0], calc = analyse(rows)
     const units = calc.unknownCredits.length ? '学分待核' : calc.credits+' 学分'
+    const added=optionsFor(plan()).candidates.includes(r.code)
     return `<article class="panel"><div class="coursehead"><span class="code">${r.code}</span>
-      <h3>${esc(r.title)}</h3><span class="units">${units}</span></div>
+      <h3>${esc(r.title)}</h3><span class="units">${units}</span>
+      <button class="candidate ${added?'kept':''}" data-candidate="${r.code}" aria-pressed="${added}" aria-label="${added?'移除候选':'加为候选'} ${r.code}">${added?'✓ 已候选':'＋ 候选'}</button></div>
       ${rows.map(row).join('')}</article>`
   }).join('') || '<div class="empty panel"><strong>没有符合条件的教学班</strong>试试缩短关键词或重置筛选</div>'
   $('pages').innerHTML = total<2 ? '' : `<button data-page="-1" ${page===1?'disabled':''}>上一页</button>
@@ -114,35 +121,66 @@ function browse() {
 
 function showDetail(k) {
   const r = index.get(k)
+  if (!r) return toast('班次未收录，请核对当前快照')
+  const course=data.courses?.[r.code]
+  const components=(course?.components||[]).map(c=>
+    (c.label||c.type)+(c.required===true?' · 必选':c.required===false?' · 可选':' · 待核')).join(' / ')
   const fields = [['班次',r.section+' · '+r.type+' · #'+r.number],['授课教师',r.teachers],['上课时间',r.time],
     ['教学日期',r.dates],['教室',r.rooms],['学分',r.units],['状态',label(r)],
+    ['讲辅关系',pairingText(r)],['教学组件',components],
+    ['课程说明',course?.description],
+    ...(course?.sample?[['样本范围','静态详情取自 '+course.sample+'，其他班次的资格与日期需另核。']]:[]),
     ['已选 / 容量',(r.enrolled||'未知')+' / '+(r.capacity||'未知')],['选课要求',r.requirements],['采集时间',r.seen]]
   $('detail').innerHTML = `<div class="row"><h2>${r.code} · ${esc(r.title)}</h2>
     <button class="close plain" aria-label="关闭">✕</button></div><dl>${fields.map(([t,v])=>
       '<dt>'+t+'</dt><dd>'+esc(v || '未提供')+'</dd>').join('')}</dl>
-    <button class="primary" data-toggle="${k}">${items.includes(k)?'移出':'加入'}本地方案 ${name}</button>`
+    <div class="inlineActions"><button class="primary" data-toggle="${k}" ${optionsFor(plan()).locks.includes(k)?'disabled':''}>${items.includes(k)?'移出':'加入'}本地方案 ${name}</button>
+    ${items.includes(k)?`<button class="border" data-pin="${k}">${optionsFor(plan()).locks.includes(k)?'解锁':'锁定'}此班</button>`:''}
+    <button class="border" data-lookup="${r.code}">查课程目录</button></div>`
   $('detail').showModal()
 }
 
-async function toggle(k) {
+async function save(items, options, n=name, message) {
   if (busy) return
-  const next = items.includes(k) ? items.filter(x=>x!==k) : [...items,k]
-  const current = plan(), n = name, target = data
-  busy = true
-  $('snapshot').disabled = $('importBtn').disabled = true
+  const target=data, current=target.plans[n] || {revision:0}
+  busy=true
+  $('snapshot').disabled=$('importBtn').disabled=$('sisBtn').disabled=true
   try {
-    const {revision} = await api('plan',{id:sid,name:n,items:next,revision:current.revision})
-    target.plans[n] = {revision, items:next}
+    const {revision}=await api('plan',{id:sid,name:n,items,options,revision:current.revision})
+    target.plans[n]={revision,items,options}
+    if (target!==data) return
     $('detail').close()
+    $('error').hidden=true
     render()
-    toast('方案 '+n+' 已在本机保存')
+    toast(message || '方案 '+n+' 已在本机保存')
   } catch (e) {
     $('detail').close()
     error(e)
+    toast(e.message)
   } finally {
-    busy = false
-    $('snapshot').disabled = $('importBtn').disabled = false
+    busy=false
+    $('snapshot').disabled=$('importBtn').disabled=$('sisBtn').disabled=false
   }
+}
+
+const flipped=(list,k)=>list.includes(k)?list.filter(x=>x!==k):[...list,k]
+
+function toggle(k) {
+  if (optionsFor(plan()).locks.includes(k)) return toast('请先解锁该教学班')
+  return save(flipped(items,k), optionsFor(plan()))
+}
+
+function pin(k) {
+  if (!items.includes(k)) return
+  const options=optionsFor(plan())
+  return save(items, {...options,locks:flipped(options.locks,k)})
+}
+
+function candidate(code) {
+  const options=optionsFor(plan())
+  const candidates=flipped(options.candidates,code)
+  if (candidates.length>32) return toast('候选课程最多 32 门')
+  return save(items, {...options,candidates},name,code+(candidates.includes(code)?' 已加到候选':' 已移出候选'))
 }
 
 function color(r) {
@@ -165,12 +203,19 @@ function sidebar() {
   if (meetings.some(m=>!m.from)) alerts.push('部分日期不明，日历将跳过对应时段')
   if (missing.length) alerts.push('部分快照班号缺失，未计入课表')
   if (selected.some(r=>r.status!=='open')) alerts.push('含未开放或状态未知的班次')
-  $('warnings').innerHTML = alerts.map(a=>'<div class="warn">'+esc(a)+'</div>').join('')
+  const rules=stats.warnings.filter(v=>/辅导班|多种教学组件/.test(v))
+  const {locks,candidates}=optionsFor(plan())
+  $('warnings').innerHTML = alerts.map(a=>'<div class="warn">'+esc(a)+'</div>').join('')+
+    (rules.length ? `<details class="rules" ${rules.length<3?'open':''}><summary>讲辅与组件 · ${rules.length} 项</summary>
+      ${rules.map(w=>'<small>'+esc(w)+'</small>').join('')}</details>` : '')
+  $('candidateCount').hidden=!candidates.length
+  $('candidateCount').textContent='候选 '+candidates.length+' 门 · 生成组合 →'
   $('picked').innerHTML = items.map(k=>{
-    const r = index.get(k)
+    const r = index.get(k), pinned=locks.includes(k)
     return `<div class="picked row"><div style="--mark:${r?color(r):'#aaa'}">
       ${r?'<button class="details" data-detail="'+k+'">'+r.code+' '+esc(r.section)+'</button><small>'+esc(r.title)+'</small>':esc(k)+' 已缺失'}
-      </div><button class="plain" aria-label="移除 ${esc(k)}" data-toggle="${esc(k)}">✕</button></div>`
+      </div><button class="pin ${pinned?'kept':''}" aria-pressed="${pinned}" aria-label="${pinned?'解锁':'锁定'} ${esc(k)}" data-pin="${esc(k)}">${pinned?'已锁':'锁定'}</button>
+      <button class="plain" aria-label="移除 ${esc(k)}" data-toggle="${esc(k)}" ${pinned?'disabled':''}>✕</button></div>`
   }).join('') || '<div class="empty"><strong>从一个教学班开始</strong>点击 ＋ 加入方案，查看时间冲突</div>'
   $('calendar').disabled = !meetings.some(m=>m.from)
   $('view').textContent = tab==='week' ? '返回检索 →' : '查看周课表 →'
@@ -188,15 +233,21 @@ function weekly() {
         ${m.r.code}<br>${esc(m.r.section)} · ${Math.floor(m.start/60)}:${String(m.start%60).padStart(2,'0')}<br>${esc(m.room)}</button>`
     }).join('')+'</div>'
   }).join('')
-  $('week').innerHTML = `<h2>方案 ${name} · 周课表</h2><p>按深圳时间显示所有教学周。点课块核对具体日期，节假日与调课请另行确认。</p>
+  const context={id:sid,name,plan:plan(),plans:data.plans,index}
+  $('week').innerHTML = `<div class="panel schedPanel">${schedulePanel(context)}</div>
+    <div class="panel timetable">
+    <div class="row"><h2>方案 ${name} · 周课表</h2><button class="plain" id="exportWeek" ${meetings.some(m=>m.from)?'':'disabled'}>导出日历 ↓</button></div>
+    <p>深圳时间 · 叠加所有教学周。点课块查看日期，假期与临时调课需另行确认。</p>
     ${!meetings.length?'<div class="empty">尚无可排入课表的时段</div>':''}
-    <div class="scroll"><div class="weekgrid"><span></span>${days.map(d=>'<b>周'+d+'</b>').join('')}<div>${hours}</div>${tracks}</div></div>`
+    <div class="scroll" role="region" aria-label="课程周视图" tabindex="0"><div class="weekgrid"><span></span>${days.map(d=>'<b>周'+d+'</b>').join('')}<div>${hours}</div>${tracks}</div></div></div>`
+  $('exportWeek').onclick=()=>$('calendar').click()
+  bindSchedule(context, save, toast)
 }
 
 const current = () => snapshots.find(s=>s.id===sid)
 const personal = bindPersonal(toast)
 let catalog
-async function openCatalog() {
+async function openCatalog(resetList=false) {
   try {
     if (!catalog) {
       const {bindCatalog} = await import('./catalog.js')
@@ -213,11 +264,11 @@ async function openCatalog() {
         } catch(e) {error(e)}
       }, toast)
     }
-    await catalog()
+    await catalog(resetList)
   } catch (e) { error(e) }
 }
 
-function render() {
+function render(resetList=false) {
   if (!data) return
   items = plan().items
   selected = items.map(k=>index.get(k)).filter(Boolean)
@@ -232,7 +283,7 @@ function render() {
   if (tab==='personal') personal.show()
   else personal.clear()
   if (tab==='browse') browse()
-  if (tab==='catalog') openCatalog()
+  if (tab==='catalog') openCatalog(resetList)
   if (tab==='week') weekly()
   if (tab==='history') showHistory(data,snapshots,sid,load,toast,error)
 }
@@ -242,6 +293,19 @@ document.addEventListener('click', e=>{
   if (!b) return
   if (b.classList.contains('close')) return b.closest('dialog').close()
   if (!data) return
+  if (busy) return
+  if (b.dataset.candidate) return candidate(b.dataset.candidate)
+  if (b.dataset.pin) return pin(b.dataset.pin)
+  if (b.dataset.lookup) {
+    $('detail').close()
+    $('catSearch').value=b.dataset.lookup
+    $('catDemo').value=String(current().synthetic)
+    $('catSubject').value=''
+    tab='catalog'
+    render(true)
+    scrollTo(0,0)
+    return
+  }
   if (b.dataset.toggle) return toggle(b.dataset.toggle)
   if (b.dataset.detail) return showDetail(b.dataset.detail)
   if (b.dataset.page) {
@@ -253,8 +317,8 @@ document.addEventListener('click', e=>{
     name = b.textContent
     render()
   }
-  if (b.dataset.tab || b.id==='view') {
-    tab = b.dataset.tab || (tab==='week'?'browse':'week')
+  if (b.dataset.tab || b.dataset.go || b.id==='view') {
+    tab = b.dataset.tab || b.dataset.go || (tab==='week'?'browse':'week')
     render()
     scrollTo(0,0)
   }
@@ -272,7 +336,7 @@ $('snapshot').onchange = async e=>{
     document.querySelector('.layout').inert = false
   }
 }
-for (const id of ['q','subject','type','weekday','open','safe','sort']) {
+for (const id of ['q','subject','type','weekday','teacher','starts','ends','open','safe','sort']) {
   $(id).oninput = ()=>{ page=1; if (data) browse() }
 }
 $('clear').onclick = ()=>{ reset(); if (data) browse() }

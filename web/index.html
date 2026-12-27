@@ -27,7 +27,12 @@
 <select id="weekday" aria-label="上课日"><option value="">全部日期</option></select>
 <select id="type" aria-label="教学类型"></select>
 <label><input type="checkbox" id="open"> 仅开放</label><label><input type="checkbox" id="safe"> 避开冲突</label>
-<button class="plain" id="clear">重置</button></div></div>
+<button class="plain" id="clear">重置</button></div>
+<details class="moreFilters"><summary>按教师和时段筛选</summary>
+<div class="settings"><label>教师<input type="search" id="teacher" autocomplete="off" placeholder="教师姓名"></label>
+<label>开始时间<input type="time" id="starts"></label><label>结束时间<input type="time" id="ends"></label></div>
+<small>筛选与指定时段相交的班次。仅限已知时段，首尾相接不计入。</small></details>
+<small class="conflict" id="timeHint" role="status"></small></div>
 <div class="count"><strong id="count" aria-live="polite">正在读取快照…</strong>
 <select id="sort" aria-label="排序"><option value="code">按课程代码</option><option value="free">按剩余座位</option><option value="units">按学分</option></select></div>
 <div id="results"></div><div id="pages"></div>
@@ -42,12 +47,14 @@
 <div id="catRows"></div>
 <div class="catPager"><button class="border" id="catBack">上一页</button><span id="catPage"></span><button class="border" id="catNext">下一页</button></div>
 </section>
-<section id="week" hidden class="panel"></section>
+<section id="week" hidden></section>
 <section id="personal" hidden></section>
 <section id="history" hidden class="panel"></section>
 <aside><div class="panel plan">
 <div class="row"><h2>我的方案</h2><div class="seg" id="plans"><button>A</button><button>B</button><button>C</button></div></div>
-<div id="metrics"></div><div id="mini"></div><div id="warnings"></div><div id="picked"></div>
+<div id="metrics"></div><div id="mini"></div>
+<button id="candidateCount" data-go="week" class="plain" hidden></button>
+<div id="warnings"></div><div id="picked"></div>
 <div class="actions"><button id="calendar" class="border">导出日历</button><button id="view" class="primary">查看周课表 →</button></div>
 </div><p class="note">方案自动保存在本机。加入方案不会更改 SIS 购物车或注册状态。开放状态与余量以 SIS 实时页面为准。</p></aside>
 </div></main>

@@ -64,7 +64,13 @@ class Store:
                 "SELECT name,revision,body FROM plan WHERE term=?", (term,))}
             for n, options in db.execute("SELECT name,body FROM plan_options WHERE term=?", (term,)):
                 plans[n]["options"] = json.loads(options)
-            return dict(term=term, rows=rows, plans=plans)
+            descriptions = {}
+            for code, body in db.execute("SELECT code,body FROM offering WHERE snapshot_id=?", (sid,)):
+                course = json.loads(body)
+                descriptions[code] = {"description": course.get("description", ""),
+                                      "components": course.get("components", []),
+                                      "sample": course.get("sample_section", "")}
+            return dict(term=term, rows=rows, plans=plans, courses=descriptions)
 
     def save(self, sid, name, revision, items, *, options=None):
         if (name not in ("A", "B", "C") or type(revision) is not int or not isinstance(items, list)
