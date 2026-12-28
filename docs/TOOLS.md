@@ -1,5 +1,7 @@
 # 只读查询工具
 
+Windows 的 Codex、DSH 和 Claude Code 见[配置模板、合成冒烟测试和逐项回滚](WINDOWS_CLIENTS.md)。可用 [A/B/C 比较命令](../scripts/compare_abc.py)在一个固定版本下复用三次 `compare_plans`。输入来自用户逐组提供的班号，工具不会读取已保存方案。
+
 工作台、JSON CLI 与本地 stdio MCP 共用 [查询实现](../dashboard/queries.py)。[项目 Skill](../skills/cuhksz-sis-dashboard/SKILL.md) 附有可执行的合成示例。项目不自动安装 Skill，也不改任何代理客户端的配置。
 
 ## 快速验证

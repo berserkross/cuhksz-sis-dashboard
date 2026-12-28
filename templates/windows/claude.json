@@ -1,0 +1,17 @@
+{
+  "mcpServers": {
+    "cuhksz_sis": {
+      "type": "stdio",
+      "command": "@PYTHON@",
+      "args": [
+        "-E",
+        "-S",
+        "-B",
+        "-X",
+        "utf8",
+        "@CLI@",
+        "mcp"
+      ]
+    }
+  }
+}

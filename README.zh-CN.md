@@ -1,6 +1,6 @@
 # CUHKSZ SIS Dashboard
 
-[English](README.md) · [操作与恢复](docs/OPERATIONS.md) · [验收矩阵](docs/PHASE1.md) · [项目进度](PROJECT_STATUS.md) · [开发断点](docs/STATUS.md)
+[English](README.md) · [操作与恢复](docs/OPERATIONS.md) · [验收矩阵](docs/PHASE1.md) · [项目进度](PROJECT_STATUS.md) · [开发断点](docs/STATUS.md) · [Windows 选课助手](docs/WINDOWS_CLIENTS.md)
 
 **0.2.0**　面向香港中文大学（深圳）的非官方本地查课与排课工具。可以离线搜索、比较快照、保存不同方案，或在本人认证后按需查询一门课。学校端只读，无后台采集，不执行注册、退课、购物车操作或申请提交。
 

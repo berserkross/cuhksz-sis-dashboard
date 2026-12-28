@@ -1,6 +1,6 @@
 # CUHKSZ SIS Dashboard
 
-[简体中文](README.zh-CN.md) · [Operations](docs/OPERATIONS.md) · [Acceptance matrix](docs/PHASE1.md) · [Checkpoint](PROJECT_STATUS.md) · [Resume](docs/STATUS.md)
+[简体中文](README.zh-CN.md) · [Operations](docs/OPERATIONS.md) · [Acceptance matrix](docs/PHASE1.md) · [Checkpoint](PROJECT_STATUS.md) · [Resume](docs/STATUS.md) · [Windows MCP clients](docs/WINDOWS_CLIENTS.md)
 
 **0.2.0** · An unofficial local course browser and planner for CUHK-Shenzhen. Search offline, compare term snapshots, save alternative schedules and optionally check one course in a dedicated Chrome window. SIS access is read-only. The app never enrolls, drops, changes a cart, submits an application or polls SIS in the background.
 

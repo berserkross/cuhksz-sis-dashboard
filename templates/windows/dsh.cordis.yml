@@ -1,0 +1,25 @@
+[
+  {
+    "insert": [
+      {
+        "id": "mcp-cuhksz-sis",
+        "name": "@deepseek-ai/dsh-mcp-client",
+        "config": {
+          "serverName": "cuhksz_sis",
+          "transport": "stdio",
+          "command": "@PYTHON@",
+          "args": [
+            "-E",
+            "-S",
+            "-B",
+            "-X",
+            "utf8",
+            "@CLI@",
+            "mcp"
+          ],
+          "env": {}
+        }
+      }
+    ]
+  }
+]

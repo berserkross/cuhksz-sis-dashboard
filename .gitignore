@@ -11,6 +11,11 @@
 !/LICENSE
 !/run*.cmd
 !/setup-online.cmd
+!/templates/
+!/templates/windows/
+!/templates/windows/codex.toml
+!/templates/windows/claude.json
+!/templates/windows/dsh.cordis.yml
 !/app.py
 !/cli.py
 !/docs/

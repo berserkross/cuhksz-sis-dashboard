@@ -33,6 +33,7 @@
 | 04:07 | `08d2e34` Linux 通过，首次 Windows 重启检查未过，日志不足以确认根因。新版 `scripts/check_gui.py` 本机通过多次冷启动、故意阻断模块后恢复、按需合并无脚本异常、时段可见性和大课表。独立 SDK 与时间语义测试通过。下一步复核远端两组结果。 |
 | 04:15 | `scripts/check_gui.py` 实测差异分类、跨页返回、重置和版本切换，`scripts/check_contract.py` 加 `--sdk` 完成 14 组跨入口、5 个示例和 5 个独立客户端调用。188 项 Python、61 项 Node、Skill 验证通过。下一步复核恢复文件、当前版本说明与验收边界。 |
 | 04:20 | `1fea49f` 的 [两组 CI](https://github.com/berserkross/cuhksz-sis-dashboard/actions/runs/52165534373) 通过。已运行 `maintenance.py check`、`backup`、`verify`、`check_recovery.py` 以及本机只读浏览器复核，原方案和库字节未改。36 项矩阵与原编号一致，本地文档链接通过检查。日后按上方接手顺序复验。 |
+| 09:37 | `python -B scripts/check_clients.py tmp/<新目录> --sdk` 三个模板各 13 组请求及 7 个 SDK 调用通过。原契约 14 组和五个示例、192 项 Python、61 项 Node、Skill 格式检查通过。未改客户端配置。下一步按[客户端验收卡](WINDOWS_CLIENTS.md#客户端验收卡)用合成数据分别验证发现、固定快照、三方案和回滚。 |
 
 ## 历史记录 · Phase 0.5 暂停与恢复
 

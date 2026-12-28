@@ -116,7 +116,7 @@ def verify(data, before, after):
           and changes["0002"]["after"]["meetings"][0]["day"] == 3, "Wrong static-to-v3 diff")
 
 
-def check_mcp(work, calls, expected, errors):
+def check_mcp(work, calls, expected, errors, *, launch=None):
     def request(label, method, **params):
         return {"jsonrpc": "2.0", "id": label, "method": method, "params": params}
 
@@ -128,7 +128,8 @@ def check_mcp(work, calls, expected, errors):
     ]
     frames.extend(request(key, "tools/call", name=name, arguments=args)
                   for key, (name, args) in calls.items())
-    replies = invoke(work, ["mcp"], b"".join(encode(frame) + b"\n" for frame in frames))
+    payload = b"".join(encode(frame) + b"\n" for frame in frames)
+    replies = launch(payload) if launch else invoke(work, ["mcp"], payload)
     check([r["id"] for r in replies] == ["init", "list", *calls]
           and all(r["jsonrpc"] == "2.0" for r in replies), "MCP framing or request IDs")
     hello = replies[0]["result"]
@@ -199,19 +200,19 @@ def check_skill(work, expected):
         check(reply == expected[key], f"Skill example mismatch for {key}")
 
 
-async def check_sdk(work, calls, expected):
+async def check_sdk(work, calls, expected, *, argv=None, keys=("terms", "search", "detail", "compare", "diff")):
     # Optional independent client. The product and standard regression need no SDK.
     from mcp import ClientSession, StdioServerParameters
     from mcp.client.stdio import stdio_client
 
-    params = StdioServerParameters(command=sys.executable, args=["-E", "-S", "-B", "cli.py", "mcp"],
-                                   cwd=str(work))
+    argv = argv or [sys.executable, "-E", "-S", "-B", "cli.py", "mcp"]
+    params = StdioServerParameters(command=argv[0], args=argv[1:], cwd=str(work))
     async with stdio_client(params) as (reader, writer):
         async with ClientSession(reader, writer) as session:
             await session.initialize()
             listing = await session.list_tools()
             check({t.name for t in listing.tools} == TOOLS, "MCP SDK inventory")
-            for key in ("terms", "search", "detail", "compare", "diff"):
+            for key in keys:
                 name, args = calls[key]
                 reply = await session.call_tool(name, args)
                 wire = reply.model_dump(by_alias=True)

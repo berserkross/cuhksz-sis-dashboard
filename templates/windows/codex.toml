@@ -1,0 +1,4 @@
+[mcp_servers.cuhksz_sis]
+command = "@PYTHON@"
+args = ["-E","-S","-B","-X","utf8","@CLI@","mcp"]
+enabled_tools = ["list_terms", "search_classes", "get_section", "compare_plans", "diff_snapshots"]

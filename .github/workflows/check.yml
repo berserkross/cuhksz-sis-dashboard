@@ -36,6 +36,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Test Windows client launch fragments on isolated snapshots
+        run: python -B -X utf8 scripts/check_clients.py tmp/clients
       - name: Install the Python driver without downloading browsers
         run: python -m pip install --only-binary=":all:" playwright==1.65.2 greenlet==3.5.6
       - name: Check desktop and mobile flows on a loopback test server
