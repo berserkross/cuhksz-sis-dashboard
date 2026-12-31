@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.0-rc.1 · 2027-01-01
+
+- Added `get_course_catalog` to the JSON CLI, stdio MCP and same-origin query endpoint. A full course code and explicit data scope return saved descriptions, requirements, revision IDs, observed outline states and a manual SIS locator.
+- Preserved the five snapshot queries and A/B/C comparison. Catalog content is independent of term snapshots. No database migration, new SIS calls or attachment access.
+- Extended the repository Skill, Codex template allowlist and isolated contract and Windows checks. Client configuration and real-client acceptance remain separate.
+
 ## 0.2.0 · 2026-12-28
 
 - Added a six-view dashboard with term coverage, instructor and time filters, an independent course catalog and responsive navigation.

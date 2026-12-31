@@ -14,20 +14,25 @@ import threading
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 import app
+from dashboard import catalog
 from scripts.check_support import check, fresh_directory
 
 
 TIMEOUT = 10
 TERM = "演示 0190"
-TOOLS = {"list_terms", "search_classes", "get_section", "compare_plans", "diff_snapshots"}
+TOOLS = {"list_terms", "search_classes", "get_section", "compare_plans", "diff_snapshots",
+         "get_course_catalog"}
+SAMPLES = ("terms", "search", "detail", "compare", "diff", "catalog")
+TOOL_ERRORS = {"missing": "班号不存在", "bad_record": "目录记录无效"}
 
 
-def prepare(work):
+def prepare(work, *, corrupt_example=False):
     # The real entry point resolves its database relative to the copied modules.
     (work / "dashboard").mkdir()
     (work / "local").mkdir()
     for name in ("cli.py", "dashboard/mcp.py", "dashboard/queries.py", "dashboard/planning.py",
-                 "dashboard/provenance.py"):
+                 "dashboard/provenance.py", "dashboard/catalog.py", "dashboard/portal.py",
+                 "dashboard/importers.py", "dashboard/versions.py"):
         with (work / name).open("xb") as target:
             target.write((ROOT / name).read_bytes())
 
@@ -43,6 +48,17 @@ def prepare(work):
         check(snapshot["synthetic"] and snapshot["format"] == kind and snapshot["term"] == TERM,
               f"Expected synthetic {kind} fixture")
         ids.append(store.install(snapshot)["id"])
+    path = ROOT / "fixtures" / "synthetic-catalog.json"
+    check(path.resolve() == path, "Unexpected catalog fixture path")
+    originals[path] = path.read_bytes()
+    entries = catalog.parse_catalog(originals[path])
+    check(all(e["synthetic"] for e in entries), "Expected synthetic catalog")
+    with store.db() as db:
+        catalog.save_catalog(db, entries, "file")
+        if corrupt_example:
+            # Isolated failure test only. Never put the broken row in a client demo.
+            db.execute("INSERT INTO catalog_entry VALUES(1,'ZZX9000',?,'PRIVATE','', 'file')",
+                       ("0" * 64,))
     originals[database] = database.read_bytes()
     return store, originals, ids
 
@@ -59,6 +75,36 @@ def invoke(work, args, data, status=0):
     return [json.loads(line.decode("utf-8")) for line in proc.stdout.splitlines()]
 
 
+def catalog_cases():
+    def lookup(code="PAP 1001H", **filters):
+        return "get_course_catalog", dict(code=code, scope="demo", **filters)
+
+    return {
+        "catalog": lookup(),
+        "pin": lookup(revision_id="c5d285cd85ce39191021d4a1fc5597c2077ac89164dc45c4fdebd074b2a282af"),
+        "not_pinned": lookup(revision_id="0" * 64),
+        "standalone": lookup("INK3070"),
+        "offering_only": lookup("CLR2010"),
+        "page": lookup(limit=1, offset=1),
+    }
+
+
+def verify_catalog(data):
+    result = data["catalog"]
+    versions = result["versions"]
+    check(result["scope"] == "demo" and result["term_mapping"] == "unverified"
+          and result["locator"]["kind"] == "demo_only" and result["locator"]["number"] == "1001H"
+          and result["outline_version"] is None and result["download_permission"] == "not_checked",
+          "Catalog scope, locator or authority")
+    check([(v["version"], v["outline"]) for v in versions] == [("1", "unavailable"), ("2", "available")]
+          and data["page"]["versions"] == data["pin"]["versions"] == versions[1:]
+          and data["page"]["total"] == 2 and data["pin"]["total"] == 1
+          and data["not_pinned"]["status"] == "revision_not_found", "Catalog revision drift")
+    check(data["standalone"]["versions"][0]["outline"] == "unknown"
+          and data["offering_only"]["status"] == "not_recorded"
+          and data["offering_only"]["versions"] == [], "Offering and catalog mixed")
+
+
 def cases(before, after):
     plans = dict(snapshot_id=after, left=["0001", "0002"], right=["0001", "0002", "0003"],
                  early=600, gap=30, freeDays=6)
@@ -71,6 +117,7 @@ def cases(before, after):
         "week_diff": ("diff_snapshots", dict(before=before, after=after, q="PAP 1001H", group="weekly")),
         "repeat_diff": ("diff_snapshots", dict(before=before, after=after, group="repeats", limit=1)),
         "empty": ("search_classes", dict(snapshot_id=before, code="   ")),
+        **catalog_cases(),
     }
     errors = {
         "missing": ("get_section", dict(term=TERM, number="1")),
@@ -79,11 +126,16 @@ def cases(before, after):
         "write": ("save", {}),
         "path": ("list_terms", {"path": "forbidden.sqlite3"}),
         "db_path": ("list_terms", {"db_path": "forbidden.sqlite3"}),
+        "bad_record": ("get_course_catalog", dict(code="ZZX9000", scope="demo")),
+        "bad_scope": ("get_course_catalog", dict(code="PAP1001H", scope="all")),
+        "bad_term": ("get_course_catalog", dict(code="PAP1001H", scope="demo", term=TERM)),
+        "bad_link": ("get_course_catalog", dict(code="PAP1001H", scope="demo", url="forbidden")),
     }
     return {**valid, **errors}, set(errors)
 
 
 def verify(data, before, after):
+    verify_catalog(data)
     terms = data["terms"]
     check(terms["total"] == 2 and [(s["term"], s["id"], s["active"]) for s in terms["snapshots"]]
           == [(TERM, after, True), (TERM, before, False)], "Wrong snapshots or active term")
@@ -148,15 +200,16 @@ def check_mcp(work, calls, expected, errors, *, launch=None):
               and schema == app.queries.SCHEMAS[tool["name"]], f"MCP schema for {tool['name']}")
     for reply in replies[2:]:
         key = reply["id"]
-        if key in errors and key != "missing":
+        if key in errors and key not in TOOL_ERRORS:
             check(reply["error"]["code"] == -32602 and "result" not in reply, f"MCP accepted {key}")
             continue
         result = reply["result"]
         item, = result["content"]
         check(item["type"] == "text", f"MCP content type for {key}")
-        if key == "missing":
-            check(result["isError"] is True and item["text"] == expected[key]["error"],
-                  "MCP missing section must be a tool error")
+        if key in TOOL_ERRORS:
+            check(result["isError"] is True and "structuredContent" not in result
+                  and item["text"] == expected[key]["error"] == TOOL_ERRORS[key],
+                  f"MCP execution error for {key}")
         else:
             check(result["isError"] is False
                   and json.loads(item["text"]) == result["structuredContent"] == expected[key],
@@ -191,16 +244,15 @@ def check_skill(work, expected):
     path = ROOT / "skills" / "cuhksz-sis-dashboard" / "SKILL.md"
     text = path.read_text(encoding="utf-8")
     lines = text.split("```jsonl\n", 1)[1].split("\n```", 1)[0].splitlines()
-    names = ["terms", "search", "detail", "compare", "diff"]
     schema, = invoke(work, ["--schema"], b"")
     check([t["name"] for t in schema["tools"]] == [json.loads(line)["name"] for line in lines],
           "Skill examples must cover the CLI inventory in order")
-    for key, line in zip(names, lines, strict=True):
+    for key, line in zip(SAMPLES, lines, strict=True):
         reply, = invoke(work, [], line.encode("utf-8"))
         check(reply == expected[key], f"Skill example mismatch for {key}")
 
 
-async def check_sdk(work, calls, expected, *, argv=None, keys=("terms", "search", "detail", "compare", "diff")):
+async def check_sdk(work, calls, expected, *, argv=None, keys=SAMPLES):
     # Optional independent client. The product and standard regression need no SDK.
     from mcp import ClientSession, StdioServerParameters
     from mcp.client.stdio import stdio_client
@@ -216,7 +268,8 @@ async def check_sdk(work, calls, expected, *, argv=None, keys=("terms", "search"
                 name, args = calls[key]
                 reply = await session.call_tool(name, args)
                 wire = reply.model_dump(by_alias=True)
-                check(not wire["isError"] and wire["structuredContent"] == expected[key],
+                check(not wire["isError"] and wire["structuredContent"] == expected[key]
+                      and json.loads(wire["content"][0]["text"]) == expected[key],
                       f"MCP SDK mismatch for {key}")
 
 
@@ -230,7 +283,7 @@ def main():
     except (ValueError, OSError) as exc:
         parser.error(f"Expected a fresh directory under tmp/ ({type(exc).__name__})")
 
-    store, originals, ids = prepare(work)
+    store, originals, ids = prepare(work, corrupt_example=True)
     calls, errors = cases(*ids)
     expected = {}
     try:
@@ -245,13 +298,13 @@ def main():
         check_skill(work, expected)
         if options.sdk:
             asyncio.run(asyncio.wait_for(check_sdk(work, calls, expected), timeout=30))
-            print("OK: independent MCP SDK, all five tools")
+            print(f"OK: independent MCP SDK, all {len(TOOLS)} tools")
     finally:
         for path, content in originals.items():
             check(path.read_bytes() == content, f"Unexpected change to {path.name}")
         check(list((work / "local").iterdir()) == [store.path], "Unexpected database sidecar")
         check(not (work / "forbidden.sqlite3").exists(), "Unexpected database created")
-    print(f"OK: {len(calls)} CLI/MCP/HTTP cases, 5 Skill examples, fixtures and database unchanged")
+    print(f"OK: {len(calls)} CLI/MCP/HTTP cases, {len(SAMPLES)} Skill examples, fixtures and database unchanged")
 
 
 if __name__ == "__main__":

@@ -106,6 +106,27 @@ class HttpTests(unittest.TestCase):
                     dict(payload, file="!"), dict(payload, file={}), dict(action="submit")]:
             self.post(path, bad, 400)
 
+    def test_catalog_tool_observes_only_saved_entries_without_contacting_sis(self):
+        import base64
+        raw = (app.ROOT / "fixtures" / "synthetic-catalog.json").read_bytes()
+        payload = dict(action="preview", file=base64.b64encode(raw).decode("ascii"))
+        args = dict(code="PAP 1001H", scope="demo")
+        request = dict(name="get_course_catalog", args=args)
+        with patch.object(self.server.online.bridge, "call") as bridge:
+            preview = self.post("/api/catalog", payload)
+            self.assertEqual(self.post("/api/query", request)["status"], "not_recorded")
+            self.post("/api/catalog", dict(payload, action="import", digest=preview["digest"]))
+            changes = self.store.connection.total_changes
+            result = self.post("/api/query", request)
+            self.assertEqual(result["total"], 2)
+            self.assertEqual(result["locator"]["kind"], "demo_only")
+            for extra in (dict(term="Test"), dict(snapshot_id=1), dict(action="apply"),
+                          dict(receipt="x"), dict(download=True), dict(scope="all")):
+                self.post("/api/query", dict(request, args=dict(args, **extra)), 400)
+            self.assertEqual(self.store.connection.total_changes, changes)
+            self.assertEqual(self.get("/api/snapshots"), [])
+            bridge.assert_not_called()
+
     def test_personal_summary_never_reaches_plans_or_history(self):
         gate = self.server.online
         task = dict(action="applications", module="load", consent=True)

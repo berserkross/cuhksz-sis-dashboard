@@ -2,7 +2,7 @@
 
 [简体中文](README.zh-CN.md) · [Operations](docs/OPERATIONS.md) · [Acceptance matrix](docs/PHASE1.md) · [Checkpoint](PROJECT_STATUS.md) · [Resume](docs/STATUS.md) · [Windows MCP clients](docs/WINDOWS_CLIENTS.md)
 
-**0.2.0** · An unofficial local course browser and planner for CUHK-Shenzhen. Search offline, compare term snapshots, save alternative schedules and optionally check one course in a dedicated Chrome window. SIS access is read-only. The app never enrolls, drops, changes a cart, submits an application or polls SIS in the background.
+**0.3.0-rc.1** · An unofficial local course browser and planner for CUHK-Shenzhen. Search offline, compare term snapshots, save alternative schedules and optionally check one course in a dedicated Chrome window. SIS access is read-only. The app never enrolls, drops, changes a cart, submits an application or polls SIS in the background.
 
 ## Run locally
 
@@ -18,6 +18,7 @@ Open [the local dashboard](http://127.0.0.1:8716/). Keep the terminal open and u
 2. **Build a schedule.** Press `/` to search. An exact course code or class number shows the whole course. Filter by instructor and meeting time. Add candidates, lock sections and generate combinations. Inspect conflicts and uncertain pairings, compare plans A/B/C, copy class numbers or export dated meetings as ICS.
 3. **Manage versions.** The header selects a view. Switch the active version in **同步历史**. Plans are shared across versions of a term. A merge retains observations outside the refreshed range. Seat counts reflect the observation time. Check eligibility and pairing requirements with the university.
 4. **Browse the catalog.** Import [catalog JSON](fixtures/synthetic-catalog.json) independently of term offerings. Course descriptions, revisions and observed terms are stored separately.
+5. **Find an outline.** Ask a connected assistant to look up PAP1001H in the demo catalog, or use [`get_course_catalog`](docs/TOOLS.md#课程目录与-course-outline). The tool returns saved catalog evidence and manual SIS navigation hints. It cannot identify the applicable term, confirm access or retrieve an outline.
 
 ## Optional live checks
 
@@ -35,6 +36,6 @@ python -B scripts/maintenance.py backup
 python -B cli.py --schema
 ```
 
-[JSON CLI, stdio MCP and the repository Skill](docs/TOOLS.md) share five read-only queries. No client configuration is changed. Only project files, documentation and synthetic examples belong in version control. Review staged filenames and diffs, then run `python -B scripts/audit.py --history` before publication.
+[JSON CLI, stdio MCP and the repository Skill](docs/TOOLS.md) share six read-only queries. No client configuration is changed. Only project files, documentation and synthetic examples belong in version control. Review staged filenames and diffs, then run `python -B scripts/audit.py --history` before publication.
 
 [Reuse decisions](docs/REUSE.md) · [Offline checks](.github/workflows/check.yml) · [Changelog](CHANGELOG.md) · [Rights notice](LICENSE)

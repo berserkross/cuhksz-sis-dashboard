@@ -18,6 +18,8 @@ _DESCRIPTIONS = {
     "get_section": "用 term 或 snapshot_id 和保留前导零的 number 取教学班及同课各班。空值代表未知。",
     "compare_plans": "用 term 或 snapshot_id 对比显式给定的两组班号，仅分析课表，不核实选课资格。",
     "diff_snapshots": "比较 before 和 after 快照。范围不明或不同时，单侧记录仅表明该侧可见。",
+    "get_course_catalog": "按完整课号查询本机独立目录及人工大纲入口提示。明确指定 local 或 demo。"
+                          "不能证明某学期开课、大纲适用版本、下载权限或个人资格。不联网、不打开课程附件。",
 }
 
 

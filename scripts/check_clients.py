@@ -11,7 +11,9 @@ ROOT = Path(__file__).resolve().parents[1]
 if __name__ == "__main__":
     sys.path.insert(0, str(ROOT))
 
-from scripts.check_contract import TERM, TIMEOUT, TOOLS, check_mcp, check_sdk, encode, invoke, prepare
+from scripts.check_contract import (
+    TERM, TIMEOUT, TOOLS, catalog_cases, check_mcp, check_sdk, encode, invoke, prepare, verify_catalog,
+)
 from scripts.check_support import check, fresh_directory
 from scripts.compare_abc import compare
 from scripts.windows_clients import FILES, render
@@ -82,6 +84,7 @@ def verify(work, *, sdk=False):
         "course": ("search_classes", dict(snapshot_id=pinned, code="PAP 1001H")),
         "detail": ("get_section", dict(snapshot_id=pinned, number="0002")),
         "diff": ("diff_snapshots", dict(before=old, after=pinned, group="weekly")),
+        **catalog_cases(),
     }
     for pair in ("AB", "AC", "BC"):
         calls[pair] = ("compare_plans", dict(snapshot_id=pinned, **result["preferences"],
@@ -93,12 +96,15 @@ def verify(work, *, sdk=False):
         "missing": ("get_section", dict(snapshot_id=pinned, number="9999")),
         "saved": ("get_saved_plan", {"name": "A"}),
         "write": ("save_plan", {}),
+        "wrong_snapshot": ("get_course_catalog", dict(code="PAP1001H", scope="demo", snapshot_id=pinned)),
+        "download": ("get_course_catalog", dict(code="PAP1001H", scope="demo", download=True)),
     }
     calls.update(errors)
     expected = {}
     for key, (name, args) in calls.items():
         expected[key], = invoke(root, [name, "-"], encode(args), 2 if key in errors else 0)
     items = expected["terms"]["snapshots"]
+    verify_catalog(expected)
     check([(i["id"], i["active"]) for i in items] == [(pinned, False), (old, True)]
           and all(i["coverage"]["origin"] == "demo" for i in items), "Discovery or demo marker")
     check([r["number"] for r in expected["course"]["rows"]] == ["0001", "0002"]
@@ -123,7 +129,7 @@ def verify(work, *, sdk=False):
             probe = check_sdk(work, calls, expected, argv=argv, keys=keys)
             asyncio.run(asyncio.wait_for(probe, timeout=30))
             print(f"OK {client}: independent MCP SDK, {len(keys)} successful calls")
-        print(f"OK {client}: fragment, stdio, 5 tools, {len(calls)} cases")
+        print(f"OK {client}: fragment, stdio, {len(TOOLS)} tools, {len(calls)} cases")
     for path, raw in originals.items():
         check(path.read_bytes() == raw, "Fixture or database changed")
     check(list(database.parent.iterdir()) == [database], "Unexpected sidecar")

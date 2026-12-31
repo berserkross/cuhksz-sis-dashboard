@@ -1,5 +1,13 @@
 # Phase 1 · 当前状态与恢复
 
+**0.3.0-rc.1 · 2027-01-01 · 目录候选版**。从 `2b11d89` 接续。先运行 `python -B cli.py --schema`，核对原五项之后有 `get_course_catalog`。不变更现有 SQLite，也不从活动开课快照补齐目录。没有授权处理正式数据时仅用[纯合成客户端演练](WINDOWS_CLIENTS.md)。
+
+- 隔离运行 205 项 Python 与 61 项 Node 测试、24 组 CLI/MCP/HTTP 对照、6 个 Skill 示例、独立 SDK 六项调用、三份模板各 21 组请求及 13 次 SDK 调用。恢复演练、六组离线 Chrome 适配器和三组 GUI 场景通过。
+- 下一步逐端核对实际服务发现、Skill 和版本判断。未验证真实多版大纲对应、下载权限或个人资格。不要把客户端模板通过计作真实客户端验收。
+- 回退时恢复原服务代码和匹配的模板、Skill。无数据库迁移。按下面的旧记录排查历史问题时保留各自时间和授权边界。
+
+## 0.2.0 历史断点
+
 **0.2.0 · 2026-12-28 · main · 功能提交 `1fea49f`**。从 `7532322` 恢复后已完成下表增量，原暂停点仅作历史依据。见 [36 项当前矩阵](PHASE1.md)、[运行维护](OPERATIONS.md)与[发布日志](../CHANGELOG.md)。最近提交用 `git status -sb`、`git log -5 --oneline` 以及 [Actions](https://github.com/berserkross/cuhksz-sis-dashboard/actions) 核对。
 
 ### 接手顺序

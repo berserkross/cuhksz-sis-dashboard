@@ -67,7 +67,8 @@ class StdioTests(unittest.TestCase):
         self.assertEqual(set(hello["result"]["capabilities"]), {"tools"})
         listed = tools["result"]["tools"]
         self.assertEqual({t["name"] for t in listed},
-                         {"list_terms", "search_classes", "get_section", "compare_plans", "diff_snapshots"})
+                         {"list_terms", "search_classes", "get_section", "compare_plans", "diff_snapshots",
+                          "get_course_catalog"})
         for tool in listed:
             self.assertTrue(tool["annotations"]["readOnlyHint"])
             schema = tool["inputSchema"]
@@ -80,6 +81,18 @@ class StdioTests(unittest.TestCase):
         self.assertEqual(data["structuredContent"]["rows"][0]["title"], "示例\n班")
         self.assertEqual(pong, {"jsonrpc": "2.0", "id": 3, "result": {}})
         self.connect.assert_called_once()
+
+    def test_missing_catalog_table_is_a_tool_error_and_old_queries_still_work(self):
+        args = dict(scope="local", code="ABC1001H")
+        _, bad, absent, terms = self.exchange(
+            INIT, call("get_course_catalog", 1, **args, term="Demo"),
+            call("get_course_catalog", 2, **args), call("list_terms", 3))
+        self.assertEqual(bad["error"]["code"], -32602)
+        self.assertTrue(absent["result"]["isError"])
+        self.assertEqual(absent["result"]["content"][0]["text"], "本地目录不可用")
+        self.assertNotIn("structuredContent", absent["result"])
+        self.assertEqual(terms["result"]["structuredContent"]["total"], 1)
+        self.assertEqual(self.connect.call_count, 2)
 
     def test_notifications_never_query_and_errors_are_distinct(self):
         notification = call()

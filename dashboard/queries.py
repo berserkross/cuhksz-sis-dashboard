@@ -1,4 +1,4 @@
-"""Read-only snapshot queries shared by HTTP, CLI and stdio MCP.
+"""Read-only snapshot and catalog queries shared by HTTP, CLI and stdio MCP.
 
 Only the host chooses db_path. Call execute(path, name, arguments) with JSON
 values. Bad arguments raise ArgumentError, other public failures ValueError.
@@ -61,6 +61,14 @@ SCHEMAS = {
     "diff_snapshots": _schema({"before": _ID, "after": _ID, "q": _TEXT,
                                "group": {"type": "string", "maxLength": 16, "enum": _DIFF_GROUPS},
                                **_PAGE}, "before", "after"),
+    "get_course_catalog": _schema({
+        "code": {"type": "string", "maxLength": 64,
+                 "pattern": "^ *[A-Za-z]{2,10} *[0-9]{3,6}[A-Za-z]{0,3} *$"},
+        "scope": {"type": "string", "maxLength": 5, "enum": ["local", "demo"]},
+        "revision_id": {"type": "string", "maxLength": 64, "pattern": "^[0-9a-f]{64}$"},
+        "offset": _PAGE["offset"],
+        "limit": {"type": "integer", "minimum": 1, "maximum": 3, "default": 2},
+    }, "code", "scope"),
 }
 
 
@@ -476,6 +484,9 @@ def _query(db, name, args):
     db.execute("PRAGMA query_only=ON")
     db.execute("PRAGMA trusted_schema=OFF")
     db.execute("BEGIN")
+    if name == "get_course_catalog":
+        from .catalog import lookup
+        return lookup(db, args)
     tables = {r[0] for r in db.execute(
         "SELECT name FROM sqlite_master WHERE type='table' "
         "AND name IN ('snapshot','section','active_snapshot','snapshot_meta')"

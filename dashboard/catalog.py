@@ -3,6 +3,7 @@
 import hashlib
 import json
 import re
+import sqlite3
 from datetime import datetime, timezone
 
 from . import portal
@@ -190,6 +191,78 @@ def save_catalog(db, entries, source) -> dict:
                 """, (checked, source, *key))
                 updated += 1
     return dict(count=len(rows), added=added, updated=updated)
+
+
+# The public tool exposes a page of verified catalog records and a static menu hint.
+# The GUI's browse() also includes active offerings and must not serve this contract.
+_PUBLIC_FIELDS = ("title", "units", "description", "requirements", "version", "effective", "outline")
+_MAX_BODY = 192 * 1024
+_NAVIGATION = re.compile(
+    r"\b(?:href|src|onclick|redirect|attachment|ic_?(?:action|sessionid|sid|state(?:num)?)|"
+    r"""ps_token|jsessionid|receipt|ticket|sid|samlresponse|relaystate)\s*['"]?\s*[:=：]|"""
+    r"\b(?:mailto|blob|file|javascript)\s*:|\bdata:[^,\s]{0,96},|"
+    r"""(?:^|[\s('"=])(?:\.{1,2})?[/\\]\S|/(?:psc|psp|sso)/|\bwww\.|\bsis\.cuhk\.edu\.cn\b|"""
+    r"(?<=\w)\.(?:pdf|docx?|pptx?|xlsx?|zip)\b",
+    re.I,
+)
+
+
+def _public_revision(row, code, demo):
+    key, body, checked, source = row
+    if (not isinstance(body, str) or not isinstance(checked, str)
+            or source not in ("file", "sis") or (demo and source == "sis")):
+        raise CatalogError("schema")
+    raw = body.encode("utf-8")
+    if hashlib.sha256(raw).hexdigest() != key:
+        raise CatalogError("mismatch")
+    entry = _entry(_load(raw), key=code)
+    entry.pop("checked_at")
+    # Only accept the exact normalized projection produced by save_catalog.
+    # Observation time and source can change without changing the content key.
+    if (entry["synthetic"] is not demo or pack(entry) != body
+            or _date(checked, stamp=True) != checked
+            or any(_NAVIGATION.search(entry[k]) for k in _PUBLIC_FIELDS)):
+        raise CatalogError("schema")
+    return dict(revision_id=key, checked_at=checked or None, source=source,
+                **{k: entry[k] or None for k in _PUBLIC_FIELDS})
+
+
+def lookup(db, args):
+    """Exact, term-independent lookup inside the shared read-only query transaction."""
+    subject, number = _parts(args["code"])
+    code = subject + number
+    demo = args["scope"] == "demo"
+    limit, offset = args.get("limit", 2), args.get("offset", 0)
+    where = "synthetic=? AND code=?"
+    values = (int(demo), code)
+    if "revision_id" in args:
+        where += " AND fingerprint=?"
+        values += (args["revision_id"],)
+    try:
+        if not db.execute("SELECT 1 FROM main.sqlite_master WHERE type='table' "
+                          "AND name='catalog_entry'").fetchone():
+            raise ValueError("本地目录不可用")
+        total = db.execute("SELECT COUNT(*) FROM main.catalog_entry WHERE " + where, values).fetchone()[0]
+        # Bound the payload before materializing a page. Content-key order has no date semantics.
+        rows = db.execute(
+            "SELECT fingerprint, CASE WHEN typeof(body)='text' AND length(CAST(body AS BLOB)) <= ? "
+            "THEN body END, checked_at, source FROM main.catalog_entry WHERE " + where
+            + " ORDER BY fingerprint COLLATE BINARY LIMIT ? OFFSET ?",
+            (_MAX_BODY, *values, limit, offset),
+        )
+        try:
+            entries = [_public_revision(row, code, demo) for row in rows]
+        except (TypeError, ValueError, KeyError, OverflowError, RecursionError):
+            raise ValueError("目录记录无效") from None
+    except sqlite3.Error:
+        raise ValueError("本地目录不可用") from None
+    status = "found" if total else ("revision_not_found" if "revision_id" in args else "not_recorded")
+    return dict(code=code, display_code=f"{subject} {number}", scope=args["scope"],
+                status=status, total=total, offset=offset, limit=limit, versions=entries,
+                term_mapping="unverified", outline_version=None, download_permission="not_checked",
+                locator=dict(kind="demo_only" if demo else "manual",
+                             menu=["课程管理", "课程目录", "浏览目录"], initial=subject[0],
+                             subject=subject, number=number, label_hint="View Course Outline"))
 
 
 def _scope(db, synthetic):
