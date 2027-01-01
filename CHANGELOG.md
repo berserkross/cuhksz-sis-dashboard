@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Fixed inconsistent early-class and commute penalties when a section repeats the same weekly meeting across overlapping date ranges or uses different placeholders for an unknown room. Schedule conflicts still use the original dates.
+
 ## 0.3.0-rc.1 · 2027-01-01
 
 - Added `get_course_catalog` to the JSON CLI, stdio MCP and same-origin query endpoint. A full course code and explicit data scope return saved descriptions, requirements, revision IDs, observed outline states and a manual SIS locator.

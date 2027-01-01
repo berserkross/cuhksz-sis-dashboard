@@ -13,7 +13,7 @@ from contextlib import closing
 from itertools import groupby
 from pathlib import Path
 
-from .provenance import source_time
+from .provenance import MISSING_LABELS, source_time
 
 
 class ArgumentError(ValueError):
@@ -184,11 +184,10 @@ def _snapshot(db, sid):
 # both levels of structured fields. Never pass through arbitrary JSON keys.
 _FIELDS = "code title section type status enrolled capacity teachers rooms time dates units seen requirements".split()
 _MEETING = ("day", "start", "end", "from", "to", "room")
-_UNKNOWN = {"", "unknown", "tba", "tbd", "n/a", "未知", "待定"}
 
 
 def _text(value):
-    if not isinstance(value, str) or value.strip().casefold() in _UNKNOWN:
+    if not isinstance(value, str) or value.strip().casefold() in MISSING_LABELS:
         return ""
     if len(value) > 4096 or re.search(r"[\x00\ud800-\udfff]", value):
         raise ValueError("教学班字段无效")
@@ -386,7 +385,7 @@ def _scope(db, sid):
     if not meta or meta["complete"] != 1:
         return None
     origin = tuple(meta[k] for k in ("scope", "identity", "source"))
-    if not all(isinstance(s, str) and s.strip().casefold() not in _UNKNOWN for s in origin):
+    if not all(isinstance(s, str) and s.strip().casefold() not in MISSING_LABELS for s in origin):
         return None
     try:
         subjects = json.loads(meta["subjects"])

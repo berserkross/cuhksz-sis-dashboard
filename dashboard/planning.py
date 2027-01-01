@@ -8,12 +8,14 @@ from __future__ import annotations
 import re
 from bisect import insort
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from decimal import Decimal
 from itertools import chain, combinations, islice
 from math import isfinite
 from time import monotonic
+
+from .provenance import MISSING_LABELS
 
 
 _DAYS = "一二三四五六日"
@@ -53,6 +55,7 @@ class _Section:
     kind: str
     units: Decimal | None
     slots: tuple[_Meeting, ...]
+    score_slots: tuple[_Meeting, ...]
     missing_time: bool
     rule: _Rule | None
 
@@ -109,7 +112,10 @@ def _meeting(item):
                 last = hi.toordinal() - (hi.isoweekday() - day) % 7
                 if first > last:  # No occurrence of this weekday in the interval.
                     return None
-    return _Meeting(day, start, end, str(item.get("room") or "").strip(), first, last)
+    room = str(item.get("room") or "").strip()
+    if room.casefold() in MISSING_LABELS:
+        room = ""
+    return _Meeting(day, start, end, room, first, last)
 
 
 def _rule(raw):
@@ -139,10 +145,11 @@ def _section(row, check=None):
     elif kind in {"LECTURE", "讲课", "讲授"}:
         kind = "LEC"
     match = _UNITS.fullmatch(row.get("units", "").strip())
+    unique = tuple(dict.fromkeys(m for m in slots if m))
     return _Section(
         row["number"], _code(row["code"]), kind,
         Decimal(match[1]) if match and isfinite(float(match[1])) else None,
-        tuple(dict.fromkeys(m for m in slots if m)),
+        unique, _score_slots(unique),
         row.get("unknown_time") is True or not slots or None in slots,
         _rule(row.get("pairing")),
     )
@@ -174,6 +181,26 @@ def _credits(groups):
     return float(total), unknown
 
 
+def _score_slots(slots):
+    """Count overlapping runs of one section once, as in calendarMeetings."""
+    if len(slots) < 2:
+        return slots
+    # Keep source order for ties and leave the original conflict checks intact.
+    runs = list(slots)
+    latest = {}
+    dated = ((i, m) for i, m in enumerate(slots) if m.first is not None)
+    for i, m in sorted(dated, key=lambda item: item[1].first):
+        key = m.day, m.start, m.end, m.room
+        j = latest.get(key)
+        if j is None or runs[j].last < m.first:
+            latest[key] = i
+        else:
+            if m.last > runs[j].last:
+                runs[j] = replace(runs[j], last=m.last)
+            runs[i] = None
+    return tuple(m for m in runs if m is not None) if None in runs else slots
+
+
 def _score(sections, preferences, check):
     prefs = preferences or {}
 
@@ -187,7 +214,7 @@ def _score(sections, preferences, check):
     days = defaultdict(list)
     early = 0
     for section in sections:
-        for slot in section.slots:
+        for slot in section.score_slots:
             days[slot.day].append(slot)
             early += slot.start < threshold
 

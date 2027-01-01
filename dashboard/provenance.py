@@ -1,6 +1,9 @@
-"""Keep source time distinct from local installation time, including old imports."""
+"""Interpret missing source fields and distinguish observation from installation time."""
 from datetime import datetime
 import re
+
+
+MISSING_LABELS = frozenset({"", "unknown", "tba", "tbd", "n/a", "未知", "待定"})
 
 
 def source_time(value, warnings):

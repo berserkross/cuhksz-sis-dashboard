@@ -2,6 +2,8 @@ import { key } from './common.js'
 
 const days = '一二三四五六日'
 const weekdays = ['MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU']
+// Match the room placeholders used by compare_plans and the Python planner.
+const unknownRooms = new Set(['unknown', 'tba', 'tbd', 'n/a', '未知', '待定'])
 const parts = value => (typeof value === 'string' ? value : '').split('|').map(s => s.trim())
 const timePattern = /^(?:星期|周)?([一二三四五六日天])\s*(\d{1,2}):([0-5]\d)\s*[-–—]\s*(\d{1,2}):([0-5]\d)$/
 const datePattern = /^(\d{4}-\d{2}-\d{2})\s*[-–—]\s*(\d{4}-\d{2}-\d{2})$/
@@ -43,7 +45,8 @@ function meeting(item) {
   const { day, start, end, from, to } = item
   if (![day, start, end].every(Number.isInteger) ||
       day < 1 || day > 7 || start < 0 || start >= end || end >= 1440) return null
-  const room = String(item.room || '').trim()
+  const rawRoom = String(item.room || '').trim()
+  const room = unknownRooms.has(rawRoom.toLowerCase()) ? '' : rawRoom
   const first = calendarDate(from), last = calendarDate(to)
   if (!first || !last || first > last) {
     return { day, start, end, room, from: '', to: '', first: '', last: '' }
