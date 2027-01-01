@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Fixed inconsistent early-class and commute penalties when a section repeats the same weekly meeting across overlapping date ranges or uses different placeholders for an unknown room. Schedule conflicts still use the original dates.
+- Added a bounded synthetic client-trace checker and recorded Codex and Claude Code MCP acceptance. DSH configuration composition passed, while its model launch remains blocked by the current session authentication or model availability.
 
 ## 0.3.0-rc.1 · 2027-01-01
 
