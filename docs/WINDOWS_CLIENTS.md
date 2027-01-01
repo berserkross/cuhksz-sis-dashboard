@@ -13,6 +13,14 @@ python -B -X utf8 scripts/check_clients.py tmp/windows-demo
 
 安装过 Python MCP SDK 的环境可另跑 `python -B -X utf8 scripts/check_clients.py tmp/windows-sdk --sdk`。标准测试无需第三方包。每份模板解析后检查可执行文件和参数，再从其他工作目录启动隔离版 `cli.py mcp`。合成路径含中文、空格与井号。验证握手、工具清单、只读提示、21 组请求及数据库字节。SDK 另跑每份 13 次正向调用。未启动 Codex、DSH 或 Claude Code，所以不能凭这些结果宣称三个客户端已验收。
 
+模型实机验收完成后，可将只含成功调用摘要的 JSON 交给轨迹核验器。它不会读取响应正文，也不会回显输入。
+
+~~~powershell
+Get-Content -Raw .\client-trace.json | python -B -X utf8 scripts/check_client_trace.py
+~~~
+
+输入必须包含六项工具发现、已加载选课 Skill，以及固定 #2 的三门课查询、0002 详情、group=weekly 的版本差异和 A/B/C 三组比较。退出码 0 只代表调用范围与参数覆盖通过，仍需人工审阅模型回答。退出码 2 表示拒绝或缺少调用。
+
 **保留测试目录直到客户端验证结束。** 里面的 `codex.toml`、`dsh.cordis.yml`、`claude.json` 均指向其下的合成库。脚本先创建 #1 静态与 #2 v3，再导入独立的合成目录并把活动版切回 #1。两个版本均为「演示 0190」。测试配置和真实配置不可混装。
 
 ## 三种接入方式
